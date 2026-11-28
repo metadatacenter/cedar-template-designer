@@ -7,6 +7,7 @@ const version = encodeURIComponent(window.cedarCacheControl || 'local');
 // The production host is bundled; these imports share one translation/state instance.
 import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, routeFor, workspaceReturn, canEdit, canCreate, createBackend, openingMessage, saveMessage, childSource, saveArtifact, DesignerCoordinator, waitForDesigner } from './host-core.mjs';
 import { DesignerDraftStore, draftScope, discardable } from './host-draft.mjs';
+import { DesignerPreferenceStore, preferenceScope } from './host-preferences.mjs';
 import { reusableSource, ReusableJournal } from './reusable-artifacts.mjs';
 import { t, counted, detectLanguage, setLanguage, localizeDocument } from './i18n.mjs';
 const language = setLanguage(detectLanguage(navigator.languages));
@@ -94,6 +95,8 @@ function update() {
   }
   ui.save.disabled = !report.canSave || Boolean(offeredDraft);
   ui['draft-offer'].hidden = !offeredDraft;
+  if (offeredDraft) ui.editor.setAttribute('data-draft-pending', '');
+  else ui.editor.removeAttribute('data-draft-pending');
   ui['restore-draft'].disabled = state.saving || state.checking || !designer || (!state.ready && !state.loadFailed);
   ui['discard-draft'].disabled = state.saving || state.checking;
   ui.reload.hidden = !(state.loadFailed || state.reloadRequired) || state.uncertainCreation || unreadable || canRecheckOpeningAccess();
@@ -107,6 +110,11 @@ function update() {
   ui['recheck-access'].disabled = state.saving || state.checking;
   ui['server-issues'].hidden = !report.server.length;
   ui['server-issues-title'].textContent = counted('Message.ServerFindings', report.server.length);
+  const designerIssues = designer?.validationReport?.issues ?? [];
+  const includedInSummary = report.server.length && report.server.every(issue => designerIssues.some(finding =>
+    finding.source === 'host' && finding.shown && finding.location === (issue.location || '') &&
+    finding.message === issue.message && finding.severity === issue.severity));
+  if (includedInSummary) ui['server-issues-title'].textContent += ' ' + t('Message.ServerFindingsIncluded');
   ui['server-issues-list'].replaceChildren();
   for (const issue of report.server) {
     const row = document.createElement('li');
@@ -134,6 +142,11 @@ function update() {
     designer.readOnly = !state.writable || choiceWouldCoverOffer();
     designer.inert = !state.ready || state.loadFailed || state.saving || Boolean(offeredDraft);
   }
+  // While a retained draft waits for Restore or Discard, the designer is inert and nothing in the
+  // editor can take focus. The editor itself then takes a Tab stop, so the keyboard can scroll the
+  // work on show, which at a large text size runs past the screen, before choosing.
+  if (offeredDraft && designer) ui.editor.setAttribute('tabindex', '0');
+  else ui.editor.removeAttribute('tabindex');
   keepDraft();
 }
 window.addEventListener('pagehide', () => state.dispose());
@@ -442,6 +455,14 @@ try {
         },
       }),
     };
+    // An author's preferences outlast the page in this browser, for this deployment and account. CED
+    // reads them before it renders, and sends none at startup or for this assignment. A designer
+    // without preferences, as the field designer and an earlier CED are, ignores the assignment and
+    // sends nothing.
+    const preferenceStore = new DesignerPreferenceStore(preferenceScope(config.resourceRestAPI, auth.getParsedToken().sub));
+    const preferences = preferenceStore.read();
+    if (preferences) designer.preferences = preferences;
+    designer.addEventListener('preferencesChange', event => preferenceStore.write(event.detail));
     // Connecting initializes Angular's public methods. Keep the editor inert until load and permissions succeed.
     designer.inert = true;
     ui.editor.hidden = true;

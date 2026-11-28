@@ -223,7 +223,7 @@ export async function saveArtifact({ request, base, route, artifact, etag, folde
     });
     let report;
     try {
-      ({data: report} = await Promise.race([request(`${base}/command/validate?resource_type=${route.kind}`, {
+      ({data: report} = await Promise.race([request(`${base}/artifact-validations/${route.kind}`, {
         method: 'POST', body: JsonSourcePolicy.clone(body), signal: controller.signal,
       }), deadline]));
     } catch (error) {
@@ -237,9 +237,10 @@ export async function saveArtifact({ request, base, route, artifact, etag, folde
       throw new BackendError(502, {message: t('Error.InvalidValidation')});
     if (!report.canSave || report.errors.length)
       throw new BackendError(400, {message: t('Error.ValidationFailed'), validationReport: report});
-    options = {...options, body};
-    onWrite({ createsIdentity: operation !== 'update', operation, identity: id, body: JsonSourcePolicy.clone(options.body) });
-    return request(url, options);
+    const { envelope, ...sent } = options;
+    onWrite({ createsIdentity: operation !== 'update', operation, identity: id, body: JsonSourcePolicy.clone(body) });
+    // A command that takes the artifact among its inputs receives the validated document inside them.
+    return request(url, { ...sent, body: envelope ? envelope(body) : body });
   };
   current();
   if (!route.id) {
@@ -254,7 +255,7 @@ export async function saveArtifact({ request, base, route, artifact, etag, folde
   artifact['@id'] = route.id; // Resolved from the loaded document, never from a short browser address.
   const encodedId = encodeURIComponent(resourcePathId(route.id));
   if (route.kind === 'template') {
-    const { data: impact } = await request(`${base}/command/check-update-template/${encodedId}`, { method: 'POST', body: artifact });
+    const { data: impact } = await request(`${base}/template-update-checks/${encodedId}`, { method: 'POST', body: artifact });
     current();
     if (!impact || typeof impact.canBeUpdated !== 'boolean' ||
         (impact.numberOfInstances != null && (!Number.isSafeInteger(impact.numberOfInstances) || impact.numberOfInstances < 0)) ||
@@ -263,8 +264,8 @@ export async function saveArtifact({ request, base, route, artifact, etag, folde
       if (!await confirmVersion(impact)) return null;
       current();
       const draft = identity();
-      const query = draft ? `?${new URLSearchParams({ draft_id: draft })}` : '';
-      return write(`${base}/command/publish-create-draft-template/${encodedId}${query}`, { method: 'POST', body: artifact, etag }, 'version', draft);
+      const envelope = template => (draft ? { template, draftId: draft } : { template });
+      return write(`${base}/template-drafts/${encodedId}`, { method: 'POST', body: artifact, etag, envelope }, 'version', draft);
     }
   }
   return write(`${url}/${encodedId}`, { method: 'PUT', body: artifact, etag });

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as core from '../app/scripts/host-core.mjs';
 import * as drafts from '../app/scripts/host-draft.mjs';
+import * as preferenceModule from '../app/scripts/host-preferences.mjs';
 import * as reusables from '../app/scripts/reusable-artifacts.mjs';
 import * as policy from '../app/scripts/json-policy.mjs';
 import * as i18n from '../app/scripts/i18n.mjs';
@@ -84,14 +85,14 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
     return entry;
   };
   const request = async (url, { method = 'GET', body, etag } = {}) => {
-    requests.push({ method, url, ...(etag ? { etag } : {}) });
+    requests.push({ method, url, ...(etag ? { etag } : {}), ...(body?.draftId ? { draftId: body.draftId } : {}) });
     const address = new URL(url);
     const [, collection, id, rest] = address.pathname.split('/').map(decodeURIComponent);
     const current = id => {
       if (repository.get(id)?.etag !== etag) throw new core.BackendError(412);
       return repository.get(id).data;
     };
-    const writing = method !== 'GET' && id !== 'check-update-template';
+    const writing = method !== 'GET' && collection !== 'template-update-checks';
     const fault = writing ? faults.shift() : undefined;
     if (fault?.refused) throw fault.refused;
     const answer = result => { if (fault?.committed) throw fault.committed; return result; };
@@ -103,15 +104,14 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
       const created = store(id, { ...body, 'pav:version': '0.0.1', 'bibo:status': 'bibo:draft', 'pav:createdOn': 'now' }, body['@id']);
       return answer({ data: structuredClone(created.data), etag: created.etag });
     }
-    if (method === 'POST' && id === 'check-update-template') return { data: impacts.shift() ?? { canBeUpdated: true } };
-    if (method === 'POST' && id === 'publish-create-draft-template') {
-      const source = current(rest);
-      const named = address.searchParams.get('draft_id');
-      const draftId = named ?? 'draft-template';
+    if (method === 'POST' && collection === 'template-update-checks') return { data: impacts.shift() ?? { canBeUpdated: true } };
+    if (method === 'POST' && collection === 'template-drafts') {
+      const source = current(id);
+      const draftId = body.draftId ?? 'draft-template';
       if (repository.has(core.resourcePathId(draftId))) throw new core.BackendError(412, { errorKey: 'nodeAlreadyPresent' });
       // Publishing the source gives it a new revision; the draft takes the next in the series.
-      repository.set(rest, { data: { ...source, 'bibo:status': 'bibo:published' }, etag: '"published"' });
-      const draft = store(core.resourcePathId(draftId), { ...body, 'pav:version': '0.0.2', 'bibo:status': 'bibo:draft', 'pav:previousVersion': source['@id'] }, draftId);
+      repository.set(id, { data: { ...source, 'bibo:status': 'bibo:published' }, etag: '"published"' });
+      const draft = store(core.resourcePathId(draftId), { ...body.template, 'pav:version': '0.0.2', 'bibo:status': 'bibo:draft', 'pav:previousVersion': source['@id'] }, draftId);
       return answer({ data: { '@id': draftId, resourceType: 'template' }, etag: draft.etag });
     }
     if (method === 'PUT') {
@@ -132,10 +132,11 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
     .replace(/^import \{iconSvg\} from [^;]+;/m, 'const iconSvg = () => "";')
     .replace(/^import \{([^}]+)\} from '\.\/host-core\.mjs';/m, 'const {$1} = core;')
     .replace(/^import \{([^}]+)\} from '\.\/host-draft\.mjs';/m, 'const {$1} = drafts;')
+    .replace(/^import \{([^}]+)\} from '\.\/host-preferences\.mjs';/m, 'const {$1} = preferenceModule;')
     .replace(/^import \{([^}]+)\} from '\.\/reusable-artifacts\.mjs';/m, 'const {$1} = reusables;')
     .replace(/^import \{([^}]+)\} from '\.\/i18n\.mjs';/m, 'const {$1} = i18n;');
   const run = new (Object.getPrototypeOf(async function() {}).constructor)(
-    'window', 'document', 'location', 'fetch', 'customElements', 'crypto', 'navigator', 'core', 'i18n', 'drafts', 'policy', 'reusables', source,
+    'window', 'document', 'location', 'fetch', 'customElements', 'crypto', 'navigator', 'core', 'i18n', 'drafts', 'policy', 'reusables', 'preferenceModule', source,
   );
   await run(window, document, location, fetch, { whenDefined: async () => {}, get: () => true },
     { randomUUID: () => 'session' }, { languages }, { ...core,
@@ -143,13 +144,13 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
       DesignerCoordinator: class extends core.DesignerCoordinator { constructor() { super(acceptPayload); } },
       createBackend: () => request,
       saveArtifact: realSave ? saveArtifact : options => impact ? options.confirmVersion(impact).then(confirmed => confirmed ? saved : null) : saved,
-    }, i18n, drafts, policy, reusables);
+    }, i18n, drafts, policy, reusables, preferenceModule);
   designer.started = true;
   assert.equal(node('save').disabled, false);
   // The e2e smokes match these English texts exactly.
   if (i18n.language === 'en') assert.equal(node('state').textContent, isDirty ? 'Modified' : 'Unmodified');
   const closeVersion = choice => { node('version-dialog').returnValue = choice; events.get('version-dialog:close')(); };
-  return { change: () => events.get('designer:dirtyChange')(), closeVersion, designer, document, unload, navigations, resolveSave, rejectSave,
+  return { change: () => events.get('designer:dirtyChange')(), announce: detail => events.get('designer:preferencesChange')({ detail }), closeVersion, designer, document, unload, navigations, resolveSave, rejectSave,
     save: () => events.get('save:click')(), back: () => events.get('back:click')(), check: () => events.get('check-save:click')(),
     recheck: () => events.get('recheck-access:click')(), node, location, window, requests, repository, impacts, faults };
 }
@@ -200,9 +201,9 @@ test('saving an existing artifact keeps the open document, and the next save use
   assert.equal(h.node('state').textContent, 'Modified');
   await h.save();
   assert.deepEqual(h.requests.slice(before), [
-    { method: 'POST', url: 'https://resource.example/command/check-update-template/template-id' },
+    { method: 'POST', url: 'https://resource.example/template-update-checks/template-id' },
     { method: 'PUT', url: 'https://resource.example/templates/template-id', etag: '"one"' },
-    { method: 'POST', url: 'https://resource.example/command/check-update-template/template-id' },
+    { method: 'POST', url: 'https://resource.example/template-update-checks/template-id' },
     { method: 'PUT', url: 'https://resource.example/templates/template-id', etag: '"1"' },
   ]);
   assert.equal(h.repository.get('template-id').data['schema:name'], 'Study, second revision');
@@ -236,7 +237,7 @@ test('a second save after creating an artifact updates it with the ETag the crea
   assert.deepEqual(h.requests.slice(before), [
     { method: 'PUT', url: `https://resource.example/templates/${UUID}?folder_id=folder-id` },
     { method: 'GET', url: `https://resource.example/templates/${UUID}` },
-    { method: 'POST', url: `https://resource.example/command/check-update-template/${UUID}` },
+    { method: 'POST', url: `https://resource.example/template-update-checks/${UUID}` },
     { method: 'PUT', url: `https://resource.example/templates/${UUID}`, etag: '"1"' },
   ]);
   assert.equal(h.repository.get(UUID).data['@id'], MINTED);
@@ -263,10 +264,10 @@ test('confirming a new version opens the new draft, and the next save updates th
   h.change();
   await h.save();
   assert.deepEqual(h.requests.slice(before), [
-    { method: 'POST', url: 'https://resource.example/command/check-update-template/template-id' },
-    { method: 'POST', url: `https://resource.example/command/publish-create-draft-template/template-id?draft_id=${encodeURIComponent(MINTED)}`, etag: '"one"' },
+    { method: 'POST', url: 'https://resource.example/template-update-checks/template-id' },
+    { method: 'POST', url: 'https://resource.example/template-drafts/template-id', etag: '"one"', draftId: MINTED },
     { method: 'GET', url: `https://resource.example/templates/${UUID}` },
-    { method: 'POST', url: `https://resource.example/command/check-update-template/${UUID}` },
+    { method: 'POST', url: `https://resource.example/template-update-checks/${UUID}` },
     { method: 'PUT', url: `https://resource.example/templates/${UUID}`, etag: '"1"' },
   ]);
   assert.equal(h.repository.get(UUID).data['@id'], MINTED);
@@ -496,7 +497,7 @@ async function saveNewVersion(h) {
   await saving;
 }
 const successors = h => [...h.repository.values()].filter(entry => entry.data?.['pav:previousVersion'] === 'template-id');
-const versionWrites = h => h.requests.filter(request => request.url.includes('/publish-create-draft-template/'));
+const versionWrites = h => h.requests.filter(request => request.url.includes('/template-drafts/'));
 
 for (const [label, refusal, message] of [
   ['refused permission', new core.BackendError(403), 'You do not have permission to save this artifact.'],
@@ -529,7 +530,7 @@ for (const [label, refusal, message] of [
   assert.equal(successors(h).length, 1);
   assert.equal(successors(h)[0].data['@id'], MINTED);
   // Both attempts send the validator the template was opened with, and the one identity minted for the draft.
-  assert.deepEqual(versionWrites(h).map(({ url, etag }) => [new URL(url).searchParams.get('draft_id'), etag]), [[MINTED, '"one"'], [MINTED, '"one"']]);
+  assert.deepEqual(versionWrites(h).map(({ draftId, etag }) => [draftId, etag]), [[MINTED, '"one"'], [MINTED, '"one"']]);
 });
 
 // Only the template's owner may create a new version, and the server refuses anyone else with a 403
@@ -564,7 +565,7 @@ for (const [label, refusal, message] of [
   assert.equal(h.location.pathname, `/templates/edit/${UUID}`);
   assert.equal(h.node('state').textContent, 'Saved');
   assert.equal(successors(h).length, 1);
-  assert.deepEqual(versionWrites(h).map(({ url, etag }) => [new URL(url).searchParams.get('draft_id'), etag]), [[MINTED, '"one"'], [MINTED, '"one"']]);
+  assert.deepEqual(versionWrites(h).map(({ draftId, etag }) => [draftId, etag]), [[MINTED, '"one"'], [MINTED, '"one"']]);
 });
 
 test('a new version whose answer is lost sends nothing more until Check save status finds it absent', async t => {
@@ -609,7 +610,7 @@ for (const later of [false, true]) test(`a new version that committed although i
   const before = h.requests.length;
   await h.save();
   assert.deepEqual(h.requests.slice(before), [
-    { method: 'POST', url: `https://resource.example/command/check-update-template/${UUID}` },
+    { method: 'POST', url: `https://resource.example/template-update-checks/${UUID}` },
     { method: 'PUT', url: `https://resource.example/templates/${UUID}`, etag: '"1"' },
   ]);
   assert.equal(successors(h).length, 1);
@@ -737,4 +738,53 @@ for (const [label, answer, message] of [
   await h.check();
   assert.equal(h.node('message').textContent, 'Not saved. Your changes remain in the designer.');
   assert.deepEqual(shown(h), []);
+});
+
+// An author's preferences belong to one deployment and account, and the browser keeps them. The
+// designer here records what the host assigns it, and a test announces a change as CED does.
+const PREFERENCES_KEY = `cedar.designer.preferences:${JSON.stringify(['https://resource.example', 'test-user'])}`;
+function browserStorage(t, entries = []) {
+  const stored = new Map(entries);
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => original ? Object.defineProperty(globalThis, 'localStorage', original) : delete globalThis.localStorage);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true,
+    value: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) } });
+  return stored;
+}
+
+test('the host supplies stored preferences to the designer and keeps each change it announces', async t => {
+  const chosen = { showElements: false, fieldSelectionStyle: 'sidebar', hiddenFieldTypes: ['email'] };
+  const stored = browserStorage(t, [[PREFERENCES_KEY, JSON.stringify(chosen)]]);
+
+  const h = await host();
+  assert.deepEqual(h.designer.preferences, chosen);
+
+  h.announce({ ...chosen, showElements: true });
+  assert.deepEqual(JSON.parse(stored.get(PREFERENCES_KEY)), { ...chosen, showElements: true });
+  assert.equal(stored.size, 1);
+  // A preference is no change to the document.
+  assert.equal(h.node('state').textContent, 'Modified');
+  assert.equal(h.designer.loads.length, 0);
+});
+
+test('the host assigns nothing when no preferences are stored, and still keeps a later change', async t => {
+  const stored = browserStorage(t);
+
+  const h = await host(false);
+  assert.equal('preferences' in h.designer, false);
+
+  h.announce({ showRequired: false });
+  assert.deepEqual(JSON.parse(stored.get(PREFERENCES_KEY)), { showRequired: false });
+  assert.equal(h.node('state').textContent, 'Unmodified');
+});
+
+test('the host opens and takes a change of preferences when the browser withholds storage', async t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => original ? Object.defineProperty(globalThis, 'localStorage', original) : delete globalThis.localStorage);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new DOMException('Denied', 'SecurityError'); } });
+
+  const h = await host(false);
+  assert.equal('preferences' in h.designer, false);
+  assert.doesNotThrow(() => h.announce({ showRequired: false }));
+  assert.equal(h.node('save').disabled, false);
 });
