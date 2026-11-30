@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node scripts/designer.mjs start",
     "prepare:components": "node scripts/stage-components.mjs && node scripts/stage-design.mjs && node scripts/stage-host.mjs && npm run check:size",
-    "test": "node --test test/*.test.mjs",
+    "test": "mkdir -p test-reports && node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-reports/TEST-node-9f86d081-$$.xml test/*.test.mjs",
     "pretest:browser": "npm run prepare:components",
     "test:browser": "npm --prefix browser test",
     "pretest": "node scripts/stage-policy.mjs",
