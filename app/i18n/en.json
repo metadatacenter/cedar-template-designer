@@ -13,7 +13,8 @@
       "field": "Field Designer"
     },
     "Reload": "Reload designer",
-    "CheckSave": "Check save status",
+    "DiscardAndReopen": "Discard changes and reopen",
+    "CheckSave": "Check whether it saved",
     "RecheckAccess": "Recheck access"
   },
   "State": {
@@ -41,8 +42,8 @@
     "SavedNewIdentity": "Saved as a new artifact. Further changes remain here; reload the saved artifact before saving again.",
     "SavedReloadRequired": "Saved. Reload the designer before saving again.",
     "CheckingSave": "Checking save status…",
-    "SaveConfirmed": "The stored version matches your submitted changes. Your current edits have been kept.",
-    "SaveUnchanged": "The stored version is unchanged. You can retry Save.",
+    "SaveConfirmed": "Your last save was stored. Changes made since then are still here.",
+    "SaveUnchanged": "Your last save was not stored. Save again to store your changes.",
     "CheckingAccess": "Checking access…",
     "AccessRestored": "Access is restored and the stored version is unchanged. Your edits have been kept; you can save again."
   },
@@ -78,7 +79,7 @@
     },
     "NoFolder": "No destination folder is available. Open Create from a Workspace folder.",
     "NoValidator": "The server did not provide a version validator. Reopen this artifact before saving.",
-    "SavedVerificationUnavailable": "Saved, but the server did not provide a version validator. Your current edits remain in Designer. Use Check save status before saving again.",
+    "SavedVerificationUnavailable": "Saved, but the server did not provide a version validator. Your current edits remain in the Designer. Before saving again, use Check whether it saved.",
     "ComponentLoad": "Could not load {{name}}. Rebuild and stage the local components.",
     "ConfigurationLoad": "Frontend configuration could not be loaded.",
     "SignIn": "Sign-in could not be initialized. Reload to try again.",
@@ -90,7 +91,7 @@
     "ValidationFailed": "The document did not pass server validation.",
     "DocumentChanged": "The document changed while saving was being prepared. Review it and save again.",
     "InvalidArtifact": "The repository returned a different or incomplete artifact. Reload to try again.",
-    "SaveUnconfirmed": "We could not confirm whether your changes were saved. Your changes remain in the designer. Use Check save status to find out before saving again.",
+    "SaveUnconfirmed": "Your last save got no reply, so the Designer cannot tell whether it was stored. Your changes are still here.",
     "Unreachable": "The server could not be reached. Check your connection and try again.",
     "Unreadable": "CEDAR cannot read this artifact, so it cannot be opened. {{detail}}",
     "SessionEnded": "Your session has expired. Sign in again.",
@@ -107,14 +108,15 @@
     "ValidationTimedOut": "Validation did not finish in time. Try saving again."
   },
   "Draft": {
-    "StorageError": "This browser could not retain the draft. Keep this page open to avoid losing your changes.",
-    "Offer": "Unfinished work from this tab is available. Restore it or discard it before editing or saving.",
-    "Restore": "Restore draft",
-    "Discard": "Discard retained draft",
-    "Restored": "Your draft has been restored.",
-    "RestoredGuarded": "Your draft has been restored. Use Check save status or Recheck access before saving again.",
-    "Invalid": "This retained draft cannot be restored here. Use the same account, deployment and artifact.",
-    "UnknownCreate": "The previous create or version operation is unresolved. Restore the draft and use Check save status before discarding it.",
+    "StorageError": "This browser could not keep your unsaved changes. Keep this page open to avoid losing them.",
+    "Offer": "This tab has unsaved changes from before it was reloaded. Restore them to continue, or discard them to work on the stored version.",
+    "OfferNew": "This tab has unsaved changes from before it was reloaded. Restore them to continue, or discard them to start again.",
+    "Restore": "Restore changes",
+    "Discard": "Discard changes",
+    "Restored": "Your changes have been restored.",
+    "RestoredGuarded": "Your changes have been restored. Before saving again, use Check whether it saved or Recheck access.",
+    "Invalid": "These changes cannot be restored here. Use the same account, deployment and artifact.",
+    "UnknownCreate": "The previous create or version operation is unresolved. Restore the changes and use Check whether it saved before discarding them.",
     "SignInAgain": "Sign in again"
   }
 }

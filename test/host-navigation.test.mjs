@@ -568,13 +568,13 @@ for (const [label, refusal, message] of [
   assert.deepEqual(versionWrites(h).map(({ draftId, etag }) => [draftId, etag]), [[MINTED, '"one"'], [MINTED, '"one"']]);
 });
 
-test('a new version whose answer is lost sends nothing more until Check save status finds it absent', async t => {
+test('a new version whose answer is lost sends nothing more until Check whether it saved finds it absent', async t => {
   const uuid = minting(t);
   const h = await host(true, ['en-US'], true, null, true);
   h.designer.currentArtifact = { ...h.repository.get('template-id').data, 'schema:name': 'Study, revised' };
   h.faults.push({ refused: new core.BackendError(500) });
   await saveNewVersion(h);
-  assert.match(h.node('message').textContent, /^We could not confirm whether your changes were saved/);
+  assert.match(h.node('message').textContent, /^Your last save got no reply, so the Designer cannot tell whether it was stored/);
   assert.deepEqual(shown(h), ['check-save']);
   const before = h.requests.length;
   await h.save();
@@ -601,7 +601,7 @@ for (const later of [false, true]) test(`a new version that committed although i
   if (later) { h.designer.currentArtifact = { ...h.designer.currentArtifact, 'schema:name': 'Study, later' }; h.change(); }
   await h.check();
   assert.equal(h.location.pathname, `/templates/edit/${UUID}`);
-  assert.equal(h.node('message').textContent, 'The stored version matches your submitted changes. Your current edits have been kept.');
+  assert.equal(h.node('message').textContent, 'Your last save was stored. Changes made since then are still here.');
   assert.equal(h.node('state').textContent, later ? 'Modified' : 'Saved');
   assert.equal(h.designer.currentArtifact['schema:name'], later ? 'Study, later' : 'Study, revised');
   assert.deepEqual(shown(h), []);
@@ -623,13 +623,13 @@ for (const later of [false, true]) test(`a create that committed although its an
   h.designer.currentArtifact = { 'schema:name': 'Study' };
   h.faults.push({ committed: new core.BackendError(0) });
   await h.save();
-  assert.match(h.node('message').textContent, /^We could not confirm whether your changes were saved/);
+  assert.match(h.node('message').textContent, /^Your last save got no reply, so the Designer cannot tell whether it was stored/);
   assert.equal(h.node('state').textContent, 'Save status unconfirmed');
   assert.deepEqual(shown(h), ['check-save']);
   if (later) { h.designer.currentArtifact = { 'schema:name': 'Study, later' }; h.change(); }
   await h.check();
   assert.equal(h.location.pathname, `/templates/edit/${UUID}`);
-  assert.equal(h.node('message').textContent, 'The stored version matches your submitted changes. Your current edits have been kept.');
+  assert.equal(h.node('message').textContent, 'Your last save was stored. Changes made since then are still here.');
   assert.equal(h.node('state').textContent, later ? 'Modified' : 'Saved');
   assert.deepEqual(shown(h), []);
   if (!later) assert.deepEqual(h.designer.loads.at(-1), h.repository.get(UUID).data);
@@ -670,7 +670,7 @@ test('a create refused as occupied is checked, never taken for success or failur
   const earlier = { 'schema:name': 'Study', '@id': MINTED, 'pav:version': '0.0.1', 'bibo:status': 'bibo:draft' };
   h.repository.set(UUID, { data: earlier, etag: '"7"' });
   await h.save();
-  assert.match(h.node('message').textContent, /^We could not confirm whether your changes were saved/);
+  assert.match(h.node('message').textContent, /^Your last save got no reply, so the Designer cannot tell whether it was stored/);
   assert.deepEqual(shown(h), ['check-save']);
   const before = h.requests.length;
   await h.check();

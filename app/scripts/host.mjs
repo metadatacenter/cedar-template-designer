@@ -12,7 +12,7 @@ import { reusableSource, ReusableJournal } from './reusable-artifacts.mjs';
 import { t, counted, detectLanguage, setLanguage, localizeDocument } from './i18n.mjs';
 const language = setLanguage(detectLanguage(navigator.languages));
 localizeDocument(document);
-const ui = Object.fromEntries(['back', 'save', 'save-help', 'title', 'state', 'message', 'editor', 'version-dialog', 'version-message', 'version-explanation', 'reload', 'check-save', 'recheck-access', 'server-issues', 'server-issues-title', 'server-issues-list', 'draft-offer', 'restore-draft', 'discard-draft', 'draft-storage-error', 'sign-in-again'].map(id => [id, document.getElementById(id)]));
+const ui = Object.fromEntries(['back', 'save', 'save-help', 'title', 'state', 'message', 'editor', 'version-dialog', 'version-message', 'version-explanation', 'reload', 'check-save', 'recheck-access', 'server-issues', 'server-issues-title', 'server-issues-list', 'draft-offer', 'draft-offer-text', 'restore-draft', 'discard-draft', 'draft-storage-error', 'sign-in-again'].map(id => [id, document.getElementById(id)]));
 // Payloads are checked with the meta-schema validator the designer carries, chosen once it is connected.
 let validateArtifact;
 const validatePayload = artifact => validateArtifact(artifact);
@@ -28,6 +28,8 @@ const READ_ONLY_MESSAGES = {published: 'Message.ReadOnlyPublished', access: 'Mes
 let creationCheckSignedOut = false;
 function message(text, error = false) { ui.message.textContent = text; ui.message.dataset.tone = error ? 'error' : 'info'; }
 function dirty() { return !leaving && state.dirty(designer); }
+/** Show `key`'s text in `element`, and keep it there when the language changes. */
+function localize(element, key) { element.dataset.i18n = key; element.textContent = t(key); }
 // A new field opens its type chooser as a dialog over the whole page, which would cover the offer of a
 // retained draft and leave neither Restore nor Discard reachable. The chooser waits for that decision.
 function choiceWouldCoverOffer() { return route?.kind === 'field' && !route.id && Boolean(offeredDraft); }
@@ -95,12 +97,16 @@ function update() {
   }
   ui.save.disabled = !report.canSave || Boolean(offeredDraft);
   ui['draft-offer'].hidden = !offeredDraft;
+  // An artifact never saved has no stored version to go back to, so its offer says discarding starts again.
+  localize(ui['draft-offer-text'], route?.id ? 'Draft.Offer' : 'Draft.OfferNew');
   if (offeredDraft) ui.editor.setAttribute('data-draft-pending', '');
   else ui.editor.removeAttribute('data-draft-pending');
   ui['restore-draft'].disabled = state.saving || state.checking || !designer || (!state.ready && !state.loadFailed);
   ui['discard-draft'].disabled = state.saving || state.checking;
   ui.reload.hidden = !(state.loadFailed || state.reloadRequired) || state.uncertainCreation || unreadable || canRecheckOpeningAccess();
   ui.reload.disabled = state.saving || state.checking;
+  // Reloading drops what the designer holds, so while it holds changes the button says it discards them.
+  localize(ui.reload, dirty() ? 'Header.DiscardAndReopen' : 'Header.Reload');
   ui['check-save'].hidden = !state.canCheckSave;
   ui['check-save'].disabled = state.saving || state.checking;
   ui['recheck-access'].hidden = !(state.canRecheckAccess || canRecheckOpeningAccess());

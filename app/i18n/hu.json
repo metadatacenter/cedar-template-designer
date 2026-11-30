@@ -13,7 +13,8 @@
       "field": "Mezőtervező"
     },
     "Reload": "Tervező újratöltése",
-    "CheckSave": "Mentés állapotának ellenőrzése",
+    "DiscardAndReopen": "Módosítások elvetése és újranyitás",
+    "CheckSave": "Ellenőrizze, megtörtént-e a mentés",
     "RecheckAccess": "Hozzáférés újraellenőrzése"
   },
   "State": {
@@ -41,8 +42,8 @@
     "SavedNewIdentity": "Új erőforrásként mentve. A további módosítások itt maradnak; újabb mentés előtt töltse be újra a mentett erőforrást.",
     "SavedReloadRequired": "Mentve. Újabb mentés előtt töltse újra a tervezőt.",
     "CheckingSave": "Mentés állapotának ellenőrzése…",
-    "SaveConfirmed": "A tárolt változat megegyezik az elküldött módosításokkal. A jelenlegi szerkesztések megmaradtak.",
-    "SaveUnchanged": "A tárolt változat nem változott. Újra megpróbálhatja a mentést.",
+    "SaveConfirmed": "A legutóbbi mentés tárolva lett. Az azóta végzett módosítások továbbra is itt vannak.",
+    "SaveUnchanged": "A legutóbbi mentés nem lett tárolva. A módosítások tárolásához mentsen újra.",
     "CheckingAccess": "Hozzáférés ellenőrzése…",
     "AccessRestored": "A hozzáférés helyreállt, és a tárolt változat nem változott. A szerkesztések megmaradtak; újra menthet."
   },
@@ -90,7 +91,7 @@
     "ValidationFailed": "A dokumentum nem felelt meg a kiszolgáló érvényesítésének.",
     "DocumentChanged": "A dokumentum megváltozott a mentés előkészítése közben. Ellenőrizze, és mentse újra.",
     "InvalidArtifact": "Az adattár eltérő vagy hiányos artefaktumot adott vissza. Próbálja újra az újratöltéssel.",
-    "SaveUnconfirmed": "Nem sikerült megerősíteni, hogy a módosítások mentése megtörtént-e. A módosítások megmaradtak a tervezőben. Újabb mentés előtt a Mentés állapotának ellenőrzése gombbal derítse ki, mi történt.",
+    "SaveUnconfirmed": "A legutóbbi mentésre nem érkezett válasz, ezért a tervező nem tudja, tárolták-e. A módosítások továbbra is itt vannak.",
     "Unreachable": "A kiszolgáló nem érhető el. Ellenőrizze a kapcsolatot, és próbálja újra.",
     "Unreadable": "A CEDAR nem tudja beolvasni ezt az artefaktumot, ezért nem nyitható meg. {{detail}}",
     "SessionEnded": "A munkamenete lejárt. Jelentkezzen be újra.",
@@ -107,14 +108,15 @@
     "ValidationTimedOut": "Az ellenőrzés nem fejeződött be időben. Próbálja meg újra a mentést."
   },
   "Draft": {
-    "StorageError": "A böngésző nem tudta megőrizni a piszkozatot. A módosítások megőrzéséhez tartsa nyitva ezt az oldalt.",
-    "Offer": "Ebben a lapban befejezetlen munka található. Szerkesztés vagy mentés előtt állítsa vissza vagy vesse el.",
-    "Restore": "Piszkozat visszaállítása",
-    "Discard": "Megőrzött piszkozat elvetése",
-    "Restored": "A piszkozat visszaállítása sikerült.",
-    "RestoredGuarded": "A piszkozat visszaállítása sikerült. Újabb mentés előtt használja a Mentés állapotának ellenőrzése vagy a Hozzáférés újraellenőrzése gombot.",
-    "Invalid": "Ez a megőrzött piszkozat itt nem állítható vissza. Használja ugyanazt a fiókot, telepítést és erőforrást.",
-    "UnknownCreate": "Az előző létrehozási vagy verzióművelet eredménye ismeretlen. A piszkozat elvetése előtt állítsa vissza, és használja a Mentés állapotának ellenőrzése gombot.",
+    "StorageError": "A böngésző nem tudta megőrizni a nem mentett módosításokat. Az elvesztésük elkerülése érdekében tartsa nyitva ezt az oldalt.",
+    "Offer": "Ebben a lapban az újratöltés előtti, nem mentett módosítások találhatók. A folytatáshoz állítsa vissza őket, vagy vesse el őket, és dolgozzon a tárolt változattal.",
+    "OfferNew": "Ebben a lapban az újratöltés előtti, nem mentett módosítások találhatók. A folytatáshoz állítsa vissza őket, vagy vesse el őket, és kezdje újra.",
+    "Restore": "Módosítások visszaállítása",
+    "Discard": "Módosítások elvetése",
+    "Restored": "A módosítások visszaállítása sikerült.",
+    "RestoredGuarded": "A módosítások visszaállítása sikerült. Újabb mentés előtt használja az „Ellenőrizze, megtörtént-e a mentés” vagy a „Hozzáférés újraellenőrzése” gombot.",
+    "Invalid": "Ezek a módosítások itt nem állíthatók vissza. Használja ugyanazt a fiókot, telepítést és erőforrást.",
+    "UnknownCreate": "Az előző létrehozási vagy verzióművelet eredménye ismeretlen. Elvetés előtt állítsa vissza a módosításokat, és használja az „Ellenőrizze, megtörtént-e a mentés” gombot.",
     "SignInAgain": "Újbóli bejelentkezés"
   }
 }
