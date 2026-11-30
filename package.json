@@ -1,6 +1,6 @@
 {
   "name": "cedar-template-designer",
-  "version": "2.9.38",
+  "version": "2.9.39",
   "publishConfig": {
     "registry": "https://nexus.bmir.stanford.edu/repository/npm-cedar/"
   },
@@ -38,7 +38,7 @@
     "@angular/material": "22.3.0",
     "@angular/platform-browser": "22.3.0",
     "@ngx-translate/core": "18.1.0",
-    "@org.metadatacenter/cedar-design-tokens": "0.1.0-dev.20261128.gca48ed0f8ced.t1936",
+    "@org.metadatacenter/cedar-design-tokens": "0.1.0-dev.20261130.gc496f9a9bc4f.t1042",
     "esbuild": "0.28.2",
     "jsonld": "9.0.0",
     "n3": "2.13.12",
@@ -48,10 +48,10 @@
     "zone.js": "0.16.3"
   },
   "dependencies": {
-    "cedar-embeddable-designer": "0.1.5",
-    "cedar-embeddable-editor": "2.0.38",
-    "cedar-embeddable-term-picker": "0.1.5",
-    "cedar-model-typescript-library": "npm:@org.metadatacenter/cedar-model-typescript-library@1.0.30-dev.20261128.g22aca4e92679.t1936"
+    "cedar-embeddable-designer": "0.1.6",
+    "cedar-embeddable-editor": "2.0.39",
+    "cedar-embeddable-term-picker": "0.1.6",
+    "cedar-model-typescript-library": "npm:@org.metadatacenter/cedar-model-typescript-library@1.0.31-dev.20261130.g54997d2d332e.t1042"
   },
   "engines": {
     "node": "^24.15.0"
