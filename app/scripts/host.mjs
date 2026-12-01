@@ -155,11 +155,12 @@ function update() {
   else ui.editor.removeAttribute('tabindex');
   keepDraft();
 }
-window.addEventListener('pagehide', () => state.dispose());
+window.addEventListener('pagehide', () => { request?.dispose(); state.dispose(); });
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 window.addEventListener('beforeunload', event => {
   keepDraft();
   if (!leaving && (dirty() || state.saving)) { event.preventDefault(); event.returnValue = ''; }
+  else request?.dispose();
 });
 function leave() {
   leaving = true;

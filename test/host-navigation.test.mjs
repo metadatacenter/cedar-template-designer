@@ -127,6 +127,8 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
     if (method === 'GET' && !rest && collection === 'templates') throw new core.BackendError(404);
     return { data: { '@id': 'template-id', homeFolderId: 'home', currentUserPermissions: {capabilities: ['createInFolder', 'updateResource']} }, etag: '"one"' };
   };
+  // Navigation probes inspect the guard without actually leaving this fake page.
+  request.dispose = () => {};
   const source = (await readFile(new URL('../app/scripts/host.mjs', import.meta.url), 'utf8'))
     .replace(/^import \{[^;]+from '\.\/json-policy\.mjs';/m, 'const { JsonSourcePolicy, TextPolicy } = policy;')
     .replace(/^import \{iconSvg\} from [^;]+;/m, 'const iconSvg = () => "";')
