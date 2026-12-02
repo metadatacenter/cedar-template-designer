@@ -25,7 +25,8 @@ for (const kind of ['template', 'element', 'field']) {
       if (status) {
         server.failure = {status, json:{message:'Refused'}};
         await page.locator('#save').click();
-        await expect(page.locator('#state')).toHaveText(text('en',status===503?'State.SaveUnconfirmed':'State.ReloadRequired'));
+        // An access refusal can be lifted by Recheck access, so it blocks saving without asking for a reload.
+        await expect(page.locator('#state')).toHaveText(text('en',status===503?'State.SaveUnconfirmed':status===412?'State.ReloadRequired':'State.SavingBlocked'));
       }
       await expect(page.locator('#download-draft, #import-draft')).toHaveCount(0);
       const writesBeforeReload = server.writes.length;
@@ -50,6 +51,7 @@ for (const kind of ['template', 'element', 'field']) {
       } else if (status) {
         await expect(page.locator('#check-save')).toBeHidden();
         await expect(page.locator('#message')).not.toContainText(text('en', 'Header.CheckSave'));
+        await expect(page.locator('#state')).toHaveText(text('en', 'State.SavingBlocked'));
       }
       if (status) await expect(page.locator('#save')).toBeDisabled();
       else await expect(page.locator('#save')).toBeEnabled();
@@ -210,7 +212,7 @@ for (const mode of ['edit','create']) test(`a read-only ${mode} names Recheck ac
 });
 
 // Restoring the draft keeps saving blocked. An existing artifact offers Recheck access and Sign in
-// again. A new artifact has no stored access to recheck, so
+// again, and its status does not ask for a reload. A new artifact has no stored access to recheck, so
 // only Sign in again is named.
 for (const mode of ['edit','create']) test(`a draft restored into a read-only ${mode} names only the controls shown`, async ({page}) => {
   const server = await host(page,'template',mode);
@@ -227,6 +229,7 @@ for (const mode of ['edit','create']) test(`a draft restored into a read-only ${
   if (mode === 'edit') {
     await expect(page.locator('#recheck-access')).toBeVisible();
     await expect(page.locator('#message')).toHaveText(text('en','Draft.RestoredRecheckAccess'));
+    await expect(page.locator('#state')).toHaveText(text('en','State.SavingBlocked'));
   } else {
     await expect(page.locator('#recheck-access')).toBeHidden();
     await expect(page.locator('#message')).toHaveText(text('en','Draft.RestoredSignIn'));

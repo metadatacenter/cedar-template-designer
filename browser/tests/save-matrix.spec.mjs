@@ -123,7 +123,7 @@ for(const {kind,mode,language,edited,outcome} of cases)
     expect(await designerName()).toBe(name);
     await expect(page.getByRole('heading',{name:'Workspace'})).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/${kind}s/${mode}${mode==='edit'?'/item':''}$`));
-    await expect(status).toHaveText(text(language,expected.check?'State.SaveUnconfirmed':expected.reload?'State.ReloadRequired':edited?'State.Modified':'State.Unmodified'));
+    await expect(status).toHaveText(text(language,expected.check?'State.SaveUnconfirmed':expected.recheck?'State.SavingBlocked':expected.reload?'State.ReloadRequired':edited?'State.Modified':'State.Unmodified'));
     if(expected.findings){
       await expect(page.locator('#server-issues')).toBeVisible();
       await expect(page.locator('#server-issues-title')).toHaveText(text(language,expected.findings===1?'Message.ServerFindingsOne':'Message.ServerFindings',{count:expected.findings}));
@@ -175,6 +175,7 @@ test('a new version refused permission is restored after a reload, still guarded
   await expect(page.locator('#check-save')).toBeHidden();await expect(page.locator('#recheck-access')).toBeHidden();
   await page.locator('#restore-draft').click();
   await expect(page.locator('#message')).toHaveText(text('en','Draft.RestoredRecheckAccess'));
+  await expect(page.locator('#state')).toHaveText(text('en','State.SavingBlocked'));
   expect(await page.locator('#editor > *').evaluate(el=>el.currentArtifact['schema:name'])).toBe('Refused version');
   await expect(page.locator('#save')).toBeDisabled();
   await expect(page.locator('#recheck-access')).toBeVisible();await expect(page.locator('#check-save')).toBeHidden();
@@ -213,7 +214,7 @@ for(const [label,answer] of Object.entries(VERSIONING_REFUSALS)){
       const message=page.locator('#message'),save=page.locator('#save');
       await expect(message).toHaveText(expected.message);
       await expect(message).toHaveAttribute('data-tone','error');
-      await expect(page.locator('#state')).toHaveText(text(language,expected.access?'State.ReloadRequired':'State.Modified'));
+      await expect(page.locator('#state')).toHaveText(text(language,expected.access?'State.SavingBlocked':'State.Modified'));
       expect(await page.locator('#editor > *').evaluate(el=>el.currentArtifact['schema:name'])).toBe('Refused version');
       await expect(page).toHaveURL(/\/templates\/edit\/item$/);
       if(expected.access){

@@ -25,6 +25,7 @@
     "Saved": "Mentve",
     "LoadFailed": "Nem tölthető be",
     "ReloadRequired": "Újratöltés szükséges",
+    "SavingBlocked": "Mentés letiltva",
     "SaveUnconfirmed": "A mentés állapota nem megerősített"
   },
   "Message": {

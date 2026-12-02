@@ -516,7 +516,8 @@ for (const [label, refusal, message] of [
   // Nothing was stored. The page reports the refusal in the existing words and does not take it for a possible success.
   assert.equal(h.location.pathname, '/templates/edit/template-id');
   assert.equal(h.node('message').textContent, message);
-  assert.equal(h.node('state').textContent, refusal.status === 400 ? 'Modified' : 'Reload required');
+  // Recheck access can lift a refused permission without a reload, so the status does not ask for one.
+  assert.equal(h.node('state').textContent, refusal.status === 400 ? 'Modified' : 'Saving blocked');
   assert.equal(h.designer.currentArtifact['schema:name'], 'Study, revised');
   assert.deepEqual(h.repository.get('template-id'), opened);
   assert.deepEqual(successors(h), []);

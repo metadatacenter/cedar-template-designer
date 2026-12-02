@@ -25,6 +25,7 @@
     "Saved": "Saved",
     "LoadFailed": "Unable to load",
     "ReloadRequired": "Reload required",
+    "SavingBlocked": "Saving blocked",
     "SaveUnconfirmed": "Save status unconfirmed"
   },
   "Message": {
