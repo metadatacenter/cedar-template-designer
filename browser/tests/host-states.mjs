@@ -277,7 +277,7 @@ export const states = {
   'unresolved create restored': async page => {
     await states['unresolved create offered'](page);
     await page.locator('#restore-draft').click();
-    await expect(message(page)).toHaveText(text('en', 'Draft.RestoredGuarded'));
+    await expect(message(page)).toHaveText(text('en', 'Draft.RestoredCheckSave'));
   },
   'draft not retained': async page => {
     await saveMeets(page, {status: 401, json: {message: 'Expired'}});

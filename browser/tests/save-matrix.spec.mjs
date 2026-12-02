@@ -174,7 +174,7 @@ test('a new version refused permission is restored after a reload, still guarded
   await expect(page.locator('#draft-offer')).toBeVisible();
   await expect(page.locator('#check-save')).toBeHidden();await expect(page.locator('#recheck-access')).toBeHidden();
   await page.locator('#restore-draft').click();
-  await expect(page.locator('#message')).toHaveText(text('en','Draft.RestoredGuarded'));
+  await expect(page.locator('#message')).toHaveText(text('en','Draft.RestoredRecheckAccess'));
   expect(await page.locator('#editor > *').evaluate(el=>el.currentArtifact['schema:name'])).toBe('Refused version');
   await expect(page.locator('#save')).toBeDisabled();
   await expect(page.locator('#recheck-access')).toBeVisible();await expect(page.locator('#check-save')).toBeHidden();

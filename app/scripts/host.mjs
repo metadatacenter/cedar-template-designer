@@ -24,9 +24,29 @@ let unreadable = false, openingAccessRefused = false, forwardedFindings;
 // create in. It decides what the page says, and whether an access check could change anything.
 let readOnlyReason = null;
 const READ_ONLY_MESSAGES = {published: 'Message.ReadOnlyPublished', access: 'Message.ReadOnly', folder: 'Message.ReadOnlyFolder'};
+// The same notices without Recheck access, for while that control is not shown, as during the offer of a retained draft.
+const READ_ONLY_MESSAGES_WITHOUT_RECHECK = {access: 'Message.ReadOnlyAskOwner', folder: 'Message.ReadOnlyFolderAskOwner'};
+// Whether the message area shows the read-only notice, which follows Recheck access when the offer is settled.
+let readOnlyNoticeShown = false;
 // The read that settles a lost create or new version was refused for the session.
 let creationCheckSignedOut = false;
-function message(text, error = false) { ui.message.textContent = text; ui.message.dataset.tone = error ? 'error' : 'info'; }
+function message(text, error = false) { ui.message.textContent = text; ui.message.dataset.tone = error ? 'error' : 'info'; readOnlyNoticeShown = false; }
+/** Say why a clean opening is read only, naming Recheck access only while it is shown. Call after update(). */
+function showReadOnlyNotice() {
+  const key = ui['recheck-access'].hidden ? READ_ONLY_MESSAGES_WITHOUT_RECHECK[readOnlyReason] ?? READ_ONLY_MESSAGES[readOnlyReason] : READ_ONLY_MESSAGES[readOnlyReason];
+  message(t(key));
+  readOnlyNoticeShown = true;
+}
+/**
+ * What the page says once a retained draft is restored. While saving stays blocked, it names only the
+ * recovery control the page shows; Check whether it saved and Recheck access are never shown together,
+ * and Sign in again is always shown beside Recheck access. Call after update().
+ */
+function restoredMessage() {
+  if (!state.reloadRequired) return t('Draft.Restored');
+  return t(!ui['check-save'].hidden ? 'Draft.RestoredCheckSave' : !ui['recheck-access'].hidden ? 'Draft.RestoredRecheckAccess' :
+    !ui['sign-in-again'].hidden ? 'Draft.RestoredSignIn' : 'Draft.RestoredBlocked');
+}
 function dirty() { return !leaving && state.dirty(designer); }
 /** Show `key`'s text in `element`, and keep it there when the language changes. */
 function localize(element, key) { element.dataset.i18n = key; element.textContent = t(key); }
@@ -287,14 +307,14 @@ ui['restore-draft'].addEventListener('click', () => {
     designer.restoreDraft(offeredDraft.draft);
     state.restoreRecovery(offeredDraft.coordinator);
     offeredDraft = null; ui.editor.hidden = false;
-    message(t(state.reloadRequired ? 'Draft.RestoredGuarded' : 'Draft.Restored'), state.reloadRequired);
     update();
+    message(restoredMessage(), state.reloadRequired);
   } catch { message(t('Draft.Invalid'), true); }
 });
 ui['discard-draft'].addEventListener('click', () => {
   if (!offeredDraft || state.saving || state.checking) return;
   if (!discardable(offeredDraft)) { message(t('Draft.UnknownCreate'), true); return; }
-  if (window.confirm(t('Message.ConfirmDiscard'))) { clearDraft(); update(); }
+  if (window.confirm(t('Message.ConfirmDiscard'))) { clearDraft(); update(); if (readOnlyNoticeShown) showReadOnlyNotice(); }
 });
 function confirmVersion(impact) {
   const count = impact.numberOfInstances;
@@ -512,8 +532,8 @@ try {
     }
     designer.readOnly = !state.writable || choiceWouldCoverOffer();
     ui.editor.hidden = false;
-    if (!state.reloadRequired) message(state.writable ? '' : t(READ_ONLY_MESSAGES[readOnlyReason]));
     update();
+    if (!state.reloadRequired) { if (state.writable) message(''); else showReadOnlyNotice(); }
   }
 } catch (error) {
   // A freshly loaded component can restore a retained draft even if the server read failed.
