@@ -9,6 +9,23 @@ import * as reusables from '../app/scripts/reusable-artifacts.mjs';
 import * as policy from '../app/scripts/json-policy.mjs';
 import * as i18n from '../app/scripts/i18n.mjs';
 
+// Node 25 and later define Web Storage, but the Node 24 this repository builds with does not. The
+// page's draft store falls back to the global sessionStorage, so the tests supply one in memory. Its
+// methods sit on the prototype, as a browser's do, so a test can replace setItem there.
+if (globalThis.sessionStorage === undefined) {
+  class MemoryStorage {
+    #items = new Map();
+    get length() { return this.#items.size; }
+    key(index) { return [...this.#items.keys()][index] ?? null; }
+    getItem(key) { return this.#items.has(String(key)) ? this.#items.get(String(key)) : null; }
+    setItem(key, value) { this.#items.set(String(key), String(value)); }
+    removeItem(key) { this.#items.delete(String(key)); }
+    clear() { this.#items.clear(); }
+  }
+  globalThis.Storage = MemoryStorage;
+  globalThis.sessionStorage = new MemoryStorage();
+}
+
 // Exercise the real DOM wiring and navigation order with controlled I/O. In particular,
 // location.assign fires beforeunload synchronously, before a handler's finally block runs.
 // With an impact, a save asks the version dialog first, as a template change that needs a new version does.
