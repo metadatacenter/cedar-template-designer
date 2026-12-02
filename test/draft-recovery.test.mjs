@@ -103,7 +103,10 @@ for(const operation of ['create','version'])test(`a ${operation} identity is ref
   const coordinator=readDraft(raw(),store.scope).coordinator;
   for(const change of [{uncertainCreation:false},{creation:{...coordinator.creation,submitted:null}},{creation:{...coordinator.creation,projection:[]}},
     ...(operation==='version'?[{creation:{...coordinator.creation,etag:'"other"'}},{creation:{...coordinator.creation,submitted:{...coordinator.creation.submitted,'@id':MINTED}}}]
-      :[{creation:{...coordinator.creation,submitted:{...coordinator.creation.submitted,'@id':SOURCE}}}])])
+      :[{creation:{...coordinator.creation,submitted:{...coordinator.creation.submitted,'@id':SOURCE}}},{creation:{...coordinator.creation,source:SOURCE}},
+        {creation:{...coordinator.creation,etag:'"opened"'}},{stored:{'@id':SOURCE}}]),
+    {identity:operation==='create'?SOURCE:MINTED.replace(/c6$/,'c7')},
+    ...(operation==='version'?[{creation:{...coordinator.creation,source:1}},{stored:{...coordinator.stored,'@id':MINTED}},{creation:{...coordinator.creation,etag:1}}]:[])])
     assert.throws(()=>new DesignerCoordinator(acceptPayload).restoreRecovery({...coordinator,...change}));
 });
 test('a journal written before identities were sent keeps its guard and cannot be checked',()=>{
@@ -275,6 +278,9 @@ test('readDraft refuses a new version journaled anywhere but an opened template'
   // An element is created under an identity of its own collection, and is never versioned.
   assert.throws(()=>readDraft(JSON.stringify(value('version')),scope));
   assert.throws(()=>readDraft(JSON.stringify(value('publish')),scope));
+  // A template's journal names only a create or a new version.
+  const template=`https://repo.test/templates/${UUID}`,minted=`https://repo.test/templates/${id}`,templates=draftScope('api','u',{collection:'templates',id:UUID},'home');
+  assert.throws(()=>readDraft(JSON.stringify({...value('publish'),scope:templates,coordinator:{stored:{'@id':template},identity:minted,creation:{operation:'publish',id:minted,source:template}}}),templates));
 });
 test('a draft store keeps its draft under the scope it was made for, in the storage it was given',()=>{
   const scope=draftScope('api','u',{collection:'templates',id:'item'},'home'),storage=memory(),store=new DesignerDraftStore(scope,storage);

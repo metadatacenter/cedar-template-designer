@@ -232,3 +232,11 @@ test('a create whose identity the server mints is journaled as creating an ident
     request:async(url,options)=>url.includes('/artifact-validations/')?accepted():{data:options.body}});
   assert.deepEqual([journal.length,journal[0].operation,journal[0].createsIdentity,journal[0].identity],[1,'create',true,null]);
 });
+test('a new version whose draft identity the server mints sends the template alone', async () => {
+  let written;
+  await saveArtifact({...create,route:{kind:'template',collection:'templates',id:'https://repo.test/templates/item'},etag:'"one"',identity:()=>null,confirmVersion:async()=>true,
+    request:async(url,options)=>url.includes('/template-update-checks/')?{data:{canBeUpdated:false}}:
+      url.includes('/artifact-validations/')?accepted():(written=options.body,{data:{}})});
+  assert.deepEqual(Object.keys(written),['template']);
+  assert.equal(written.template['@id'],'https://repo.test/templates/item');
+});

@@ -94,8 +94,8 @@ test('the authored content of a document ignores only its root update provenance
 });
 test('what a write stored is compared at every depth, including inside lists',()=>{
   for(const [stored,submitted] of [[null,null],['text','text'],[{},null],[null,{}]])assert.equal(sameWritten(stored,submitted),false);
-  const sent={...structuredClone(submitted),notes:[{'@id':'urn:note','schema:name':'Note'}]};
-  const written={...structuredClone(sent),notes:[{'@id':'urn:note','schema:name':'Note','pav:createdOn':'new','pav:createdBy':'urn:user'}]};
+  const sent={...structuredClone(submitted),notes:[{'@id':'urn:note','schema:name':'Note','pav:lastUpdatedOn':'then'}]};
+  const written={...structuredClone(sent),notes:[{'@id':'urn:note','schema:name':'Note','pav:lastUpdatedOn':'now','pav:createdOn':'new','pav:createdBy':'urn:user'}]};
   assert.equal(sameWritten(written,sent),true);
   written.notes[0]['schema:name']='Other';
   assert.equal(sameWritten(written,sent),false);

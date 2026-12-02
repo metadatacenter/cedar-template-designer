@@ -544,7 +544,8 @@ test('a designer report lists only well-formed superseded shapes', () => {
 // An assessed release is retained for Save and recovery exactly once, with the projection the designer holds of it.
 test('an assessed release is retained once, beside its projection, and nothing else is retained', () => {
   const release = id => ({'@id': `https://repo.test/template-elements/${id}`, 'schema:name': id, 'bibo:status': 'bibo:published'});
-  const document = {'@id': 'urn:t', properties: {First: {type: 'array', items: {...release('first')}}, Second: {...release('second')}}};
+  const document = {'@id': 'urn:t', properties: {First: {type: 'array', items: {...release('first')}}, Second: {...release('second')},
+    Draft: {...release('draft'), 'bibo:status': 'bibo:draft'}}};
   const {state} = setup();
   const retained = () => state.captureRecovery().replacements;
   state.rememberReplacement({...release('draft'), 'bibo:status': 'bibo:draft'}, document);
@@ -555,4 +556,23 @@ test('an assessed release is retained once, beside its projection, and nothing e
   state.rememberReplacement(release('second'), document);
   assert.deepEqual(retained(), [{artifact: release('second'), projection: release('second')}, {artifact: release('first'), projection: release('first')}]);
   assert.throws(() => state.rememberReplacement({...release('first'), 'schema:name': 'Changed'}, document));
+});
+
+test('a create refused as occupied whose identity then reads as absent may be saved again', () => {
+  const {state, designer, id} = lost('create', 428);
+  assert.equal(settle(state, {created: null, writable: true}), 'absent');
+  assert.equal(state.reloadRequired, false); assert.ok(state.beginSave(designer));
+  assert.equal(state.identity(() => assert.fail('a second identity was minted')), id);
+});
+test('a new version refused as occupied is journaled as the version it was, and restores', () => {
+  const state = new DesignerCoordinator(acceptPayload), designer = {currentArtifact: {...OPENED, 'schema:name': 'Submitted'}, validationReport: {canSave: true, issues: []}, validate() {return this.validationReport;}};
+  state.loaded({artifact: OPENED, etag: '"opened"', writable: true});
+  const attempt = state.beginSave(designer), id = state.identity(() => mintIdentity('templates'));
+  attempt.write = {createsIdentity: true, operation: 'version', identity: id, body: {...attempt.artifact, '@id': SOURCE}};
+  assert.equal(state.failed(new BackendError(412, {errorKey: 'nodeAlreadyPresent'}), attempt), true); state.finish(attempt);
+  const journal = JSON.parse(JSON.stringify(state.captureRecovery()));
+  assert.equal(journal.creation.occupied, undefined);
+  const restored = new DesignerCoordinator(acceptPayload); restored.loaded({artifact: OPENED, etag: '"opened"', writable: true});
+  restored.restoreRecovery(journal);
+  assert.equal(restored.canCheckSave, true); assert.equal(restored.creation.operation, 'version');
 });
