@@ -118,9 +118,10 @@ export class DesignerCoordinator {
   restoreRecovery(value) {
     const copy = JsonSourcePolicy.clone(value);
     const object = value => value && typeof value === 'object' && !Array.isArray(value);
+    // A page whose server answered without an ETag holds none, and its journal records null.
     if (!object(copy) || typeof copy.committed !== 'boolean' || typeof copy.reloadRequired !== 'boolean' ||
       typeof copy.uncertainCreation !== 'boolean' || (copy.stored !== undefined && !object(copy.stored)) ||
-      (copy.projection !== undefined && !object(copy.projection)) || (copy.etag !== undefined && typeof copy.etag !== 'string')) throw new Error();
+      (copy.projection !== undefined && !object(copy.projection)) || (copy.etag != null && typeof copy.etag !== 'string')) throw new Error();
     if (copy.pending && (!object(copy.pending.opened) || !object(copy.pending.submitted) || !object(copy.pending.projection) ||
       typeof copy.pending.etag !== 'string' || !['save', 'access', 'acknowledgement'].includes(copy.pending.purpose))) throw new Error();
     // A journal written before designers reported superseded shapes has none, and retains as it did.
