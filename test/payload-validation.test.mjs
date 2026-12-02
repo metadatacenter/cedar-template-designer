@@ -180,3 +180,55 @@ test('a coordinator given no validator never lets a payload be saved', () => {
   assert.equal(report.canSave, false);
   assert.equal(state.beginSave(designer(artifact())), null);
 });
+
+// The preflight's findings travel with its refusal, so the page lists them against the submitted document.
+test('a refused preflight carries its report to the findings the page lists', async () => {
+  const state = new DesignerCoordinator(validate);state.loaded({writable:true});
+  const component=designer(artifact()), attempt=state.beginSave(component);
+  const report={canSave:false,errors:[{message:'Invalid default IRI',location:'/properties/Link'}],warnings:[]};
+  let failure;
+  await assert.rejects(saveArtifact({...create,artifact:attempt.artifact,onWrite:write=>attempt.write=write,
+    request:async()=>({data:report})}),error=>(failure=error) instanceof BackendError && error.status===400);
+  assert.deepEqual(failure.data.validationReport,report);
+  assert.equal(state.failed(failure,attempt),false);state.finish(attempt);
+  assert.deepEqual(state.report(component).server.map(issue=>[issue.location,issue.message]),[['/properties/Link','Invalid default IRI']]);
+});
+// The update check is sent the body that is later written. A transport that keeps it and changes it while
+// the preflight runs must not get a body written that the preflight did not see.
+test('a body changed while its preflight ran is not written', async () => {
+  let writes=0,kept;
+  await assert.rejects(saveArtifact({...create,route:{kind:'template',collection:'templates',id:'https://repo.test/templates/item'},etag:'"one"',
+    request:async(url,options)=>{
+      if(url.includes('/template-update-checks/')){kept=options.body;return {data:{canBeUpdated:true}};}
+      if(url.includes('/artifact-validations/')){kept['schema:name']='Changed meanwhile';return accepted();}
+      writes++;return {data:{}};
+    }}),/document changed/);
+  assert.equal(writes,0);
+});
+// The document can change before anything is sent, after the update check or after the author confirms
+// a new version. In each case nothing is written.
+for (const step of ['start','impact','confirmation']) test(`a template that changes at the ${step} step is not written`, async () => {
+  let current=step!=='start';
+  const calls=[];
+  await assert.rejects(saveArtifact({...create,route:{kind:'template',collection:'templates',id:'https://repo.test/templates/item'},etag:'"one"',
+    stillCurrent:()=>current,
+    confirmVersion:async()=>{if(step==='confirmation')current=false;return true;},
+    request:async(url)=>{calls.push(url);if(url.includes('/template-update-checks/')){if(step==='impact')current=false;return {data:{canBeUpdated:step!=='confirmation'}};}return accepted();}}),
+    /document changed/);
+  assert.deepEqual(calls.filter(url=>!url.includes('/template-update-checks/')),[]);
+  assert.equal(calls.length,step==='start'?0:1);
+});
+test('a template no instance uses can take a new version', async () => {
+  let written;
+  await saveArtifact({...create,route:{kind:'template',collection:'templates',id:'https://repo.test/templates/item'},etag:'"one"',confirmVersion:async()=>true,
+    request:async(url,options)=>url.includes('/template-update-checks/')?{data:{canBeUpdated:false,numberOfInstances:0}}:
+      url.includes('/artifact-validations/')?accepted():(written=url,{data:options.body})});
+  assert.match(written,/\/template-drafts\//);
+});
+// While the deployment's base is unknown, the server mints a create's identity. The write still creates one.
+test('a create whose identity the server mints is journaled as creating an identity', async () => {
+  const journal=[];
+  await saveArtifact({...create,identity:()=>null,onWrite:write=>journal.push(write),
+    request:async(url,options)=>url.includes('/artifact-validations/')?accepted():{data:options.body}});
+  assert.deepEqual([journal.length,journal[0].operation,journal[0].createsIdentity,journal[0].identity],[1,'create',true,null]);
+});
