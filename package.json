@@ -48,10 +48,10 @@
     "zone.js": "0.16.3"
   },
   "dependencies": {
-    "cedar-embeddable-designer": "npm:@org.metadatacenter/cedar-embeddable-designer@0.1.7-dev.20261203.94e0eafd",
-    "cedar-embeddable-editor": "npm:@org.metadatacenter/cedar-embeddable-editor@2.0.40-dev.20261203.87df7ad",
-    "cedar-embeddable-term-picker": "npm:@org.metadatacenter/cedar-embeddable-term-picker@0.1.7-dev.20261203.25a3961d",
-    "cedar-model-typescript-library": "npm:@org.metadatacenter/cedar-model-typescript-library@1.0.31-dev.20261203.561e145"
+    "cedar-embeddable-designer": "npm:@org.metadatacenter/cedar-embeddable-designer@1.0.1-dev.20261203.b4505665",
+    "cedar-embeddable-editor": "npm:@org.metadatacenter/cedar-embeddable-editor@2.0.41-dev.20261203.00cb221",
+    "cedar-embeddable-term-picker": "npm:@org.metadatacenter/cedar-embeddable-term-picker@1.0.1-dev.20261203.632bdb38",
+    "cedar-model-typescript-library": "npm:@org.metadatacenter/cedar-model-typescript-library@1.0.32-dev.20261203.946d1cb"
   },
   "engines": {
     "node": "^24.15.0"
