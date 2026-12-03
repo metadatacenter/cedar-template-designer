@@ -38,7 +38,7 @@
     "@angular/material": "22.3.0",
     "@angular/platform-browser": "22.3.0",
     "@ngx-translate/core": "18.1.0",
-    "@org.metadatacenter/cedar-design-tokens": "0.1.0-dev.20261130.d52f5749",
+    "@org.metadatacenter/cedar-design-tokens": "0.1.0-dev.20261202.65915855",
     "esbuild": "0.28.2",
     "jsonld": "9.0.0",
     "n3": "2.13.12",
@@ -48,10 +48,10 @@
     "zone.js": "0.16.3"
   },
   "dependencies": {
-    "cedar-embeddable-designer": "npm:@org.metadatacenter/cedar-embeddable-designer@0.1.7-dev.20261130.33b50b46",
-    "cedar-embeddable-editor": "npm:@org.metadatacenter/cedar-embeddable-editor@2.0.40-dev.20261130.b4a1c4c",
-    "cedar-embeddable-term-picker": "npm:@org.metadatacenter/cedar-embeddable-term-picker@0.1.7-dev.20261130.1f53eeff",
-    "cedar-model-typescript-library": "npm:@org.metadatacenter/cedar-model-typescript-library@1.0.31-dev.20261130.c394a78"
+    "cedar-embeddable-designer": "npm:@org.metadatacenter/cedar-embeddable-designer@0.1.7-dev.20261203.94e0eafd",
+    "cedar-embeddable-editor": "npm:@org.metadatacenter/cedar-embeddable-editor@2.0.40-dev.20261203.87df7ad",
+    "cedar-embeddable-term-picker": "npm:@org.metadatacenter/cedar-embeddable-term-picker@0.1.7-dev.20261203.25a3961d",
+    "cedar-model-typescript-library": "npm:@org.metadatacenter/cedar-model-typescript-library@1.0.31-dev.20261203.561e145"
   },
   "engines": {
     "node": "^24.15.0"
