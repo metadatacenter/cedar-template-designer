@@ -34,7 +34,8 @@ for (const width of [375, 1440]) {
     page.on('dialog', dialog => dialog.accept());
     await page.reload();
     await expect(page.locator('#draft-offer')).toBeVisible();
-    await expect(page.locator('#draft-offer')).toContainText('before editing or saving');
+    // The offer says the work waits on a choice: restore the changes to continue, or discard them.
+    await expect(page.locator('#draft-offer')).toContainText('Restore them to continue');
     await expect(page.locator('#editor')).toHaveAttribute('data-draft-pending');
     await expect.poll(() => remove.evaluate(el => Number(getComputedStyle(el).opacity))).toBeLessThan(1);
     for (const grip of await grips.all())

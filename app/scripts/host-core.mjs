@@ -102,6 +102,7 @@ export function openingMessage(error, creating = false) {
 }
 
 export function createBackend(auth, sessionId, fetcher = fetch) {
+  const reads = new AbortController();
   let refreshing;
   async function refresh(minValidity) {
     if (!refreshing) refreshing = new Promise((resolve, reject) => {
@@ -109,9 +110,14 @@ export function createBackend(auth, sessionId, fetcher = fetch) {
     }).finally(() => { refreshing = null; });
     return refreshing;
   }
-  return async function request(url, { method = 'GET', body, etag, signal } = {}) {
+  async function request(url, { method = 'GET', body, etag, signal } = {}) {
+    // End page-owned reads explicitly before WebKit tears down their network context.
+    // Dispatched writes keep their existing outcome/journal handling.
+    if (method === 'GET') signal = signal ? AbortSignal.any([signal, reads.signal]) : reads.signal;
+    signal?.throwIfAborted();
     await refresh(30);
     for (let attempt = 0; attempt < 2; attempt++) {
+      signal?.throwIfAborted();
       const headers = { Authorization: `Bearer ${auth.getToken()}`, 'CEDAR-Client-Session-Id': sessionId, Accept: 'application/json' };
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       if (etag) headers['If-Match'] = etag;
@@ -140,7 +146,9 @@ export function createBackend(auth, sessionId, fetcher = fetch) {
       if (!response.ok) throw new BackendError(response.status, data);
       return { data, etag: response.headers.get('ETag') };
     }
-  };
+  }
+  request.dispose = () => reads.abort();
+  return request;
 }
 
 export function childSource(request, base) {

@@ -25,7 +25,8 @@ for (const kind of ['template', 'element', 'field']) {
       if (status) {
         server.failure = {status, json:{message:'Refused'}};
         await page.locator('#save').click();
-        await expect(page.locator('#state')).toHaveText(text('en',status===503?'State.SaveUnconfirmed':'State.ReloadRequired'));
+        // An access refusal can be lifted by Recheck access, so it blocks saving without asking for a reload.
+        await expect(page.locator('#state')).toHaveText(text('en',status===503?'State.SaveUnconfirmed':status===412?'State.ReloadRequired':'State.SavingBlocked'));
       }
       await expect(page.locator('#download-draft, #import-draft')).toHaveCount(0);
       const writesBeforeReload = server.writes.length;
@@ -39,6 +40,19 @@ for (const kind of ['template', 'element', 'field']) {
       await expect(page.locator('#draft-offer')).toBeHidden();
       await expect(page.locator('#editor')).not.toHaveAttribute('tabindex');
       expect(await page.locator('#editor > *').evaluate(el=>el.currentArtifact['schema:name'])).toBe('Retained author work');
+      // The restored notice names only the recovery control shown: Check whether it saved after a lost
+      // answer, Recheck access and Sign in again after a refusal, which the restore also offers for a conflict.
+      const restored = !status ? 'Draft.Restored' : status === 503 ? 'Draft.RestoredCheckSave' : 'Draft.RestoredRecheckAccess';
+      await expect(page.locator('#message')).toHaveText(text('en', restored));
+      if (status === 503) {
+        await expect(page.locator('#recheck-access')).toBeHidden();
+        await expect(page.locator('#message')).not.toContainText(text('en', 'Header.RecheckAccess'));
+        await expect(page.locator('#state')).toHaveText(text('en', 'State.SaveUnconfirmed'));
+      } else if (status) {
+        await expect(page.locator('#check-save')).toBeHidden();
+        await expect(page.locator('#message')).not.toContainText(text('en', 'Header.CheckSave'));
+        await expect(page.locator('#state')).toHaveText(text('en', 'State.SavingBlocked'));
+      }
       if (status) await expect(page.locator('#save')).toBeDisabled();
       else await expect(page.locator('#save')).toBeEnabled();
       if ([401,403,503].includes(status)) {
@@ -64,7 +78,7 @@ test('an uncertain create stays guarded after reload and cannot be discarded int
   await expect(page.locator('#message')).toHaveText(text('en','Draft.UnknownCreate'));
   await expect(page.locator('#draft-offer')).toBeVisible();
   await page.locator('#restore-draft').click();
-  await expect(page.locator('#message')).toHaveText(text('en','Draft.RestoredGuarded'));
+  await expect(page.locator('#message')).toHaveText(text('en','Draft.RestoredCheckSave'));
   await expect(page.locator('#save')).toBeDisabled();
   await expect(page.locator('#reload')).toBeHidden();
   await expect(page.locator('#check-save')).toBeVisible();
@@ -176,4 +190,50 @@ test('a new artifact leaves no create draft once its address changes, even while
   await page.goto(created);await expect(page.locator('#state')).toHaveText('Unmodified');
   await expect(page.locator('#draft-offer')).toBeHidden();
   expect(server.writes).toHaveLength(1);
+});
+
+// While a retained draft is offered, Recheck access is not shown, so the read-only notice does not tell
+// the person to use it. Discarding the draft shows the control, and the notice names it again.
+for (const mode of ['edit','create']) test(`a read-only ${mode} names Recheck access only once the retained draft is discarded`, async ({page}) => {
+  const server = await host(page,'template',mode);
+  await edit(page,'Retained before access changed');
+  server.allowed = false;
+  page.on('dialog', dialog => dialog.accept());
+  await page.reload();
+  await expect(page.locator('#draft-offer')).toBeVisible();
+  await expect(page.locator('#state')).toHaveText(text('en','State.ReadOnly'));
+  await expect(page.locator('#recheck-access')).toBeHidden();
+  await expect(page.locator('#message')).toHaveText(text('en',mode==='edit'?'Message.ReadOnlyAskOwner':'Message.ReadOnlyFolderAskOwner'));
+  await expect(page.locator('#message')).not.toContainText(text('en','Header.RecheckAccess'));
+  await page.locator('#discard-draft').click();
+  await expect(page.locator('#draft-offer')).toBeHidden();
+  await expect(page.locator('#recheck-access')).toBeVisible();
+  await expect(page.locator('#message')).toHaveText(text('en',mode==='edit'?'Message.ReadOnly':'Message.ReadOnlyFolder'));
+});
+
+// Restoring the draft keeps saving blocked. An existing artifact offers Recheck access and Sign in
+// again, and its status does not ask for a reload. A new artifact has no stored access to recheck, so
+// only Sign in again is named.
+for (const mode of ['edit','create']) test(`a draft restored into a read-only ${mode} names only the controls shown`, async ({page}) => {
+  const server = await host(page,'template',mode);
+  await edit(page,'Retained before access changed');
+  server.allowed = false;
+  page.on('dialog', dialog => dialog.accept());
+  await page.reload();
+  await page.locator('#restore-draft').click();
+  await expect(page.locator('#draft-offer')).toBeHidden();
+  await expect(page.locator('#save')).toBeDisabled();
+  await expect(page.locator('#sign-in-again')).toBeVisible();
+  await expect(page.locator('#check-save')).toBeHidden();
+  await expect(page.locator('#message')).not.toContainText(text('en','Header.CheckSave'));
+  if (mode === 'edit') {
+    await expect(page.locator('#recheck-access')).toBeVisible();
+    await expect(page.locator('#message')).toHaveText(text('en','Draft.RestoredRecheckAccess'));
+    await expect(page.locator('#state')).toHaveText(text('en','State.SavingBlocked'));
+  } else {
+    await expect(page.locator('#recheck-access')).toBeHidden();
+    await expect(page.locator('#message')).toHaveText(text('en','Draft.RestoredSignIn'));
+    await expect(page.locator('#message')).not.toContainText(text('en','Header.RecheckAccess'));
+  }
+  expect(server.writes).toHaveLength(0);
 });

@@ -2,6 +2,7 @@ import {acceptPayload, saveArtifact} from './helpers/validation.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DesignerCoordinator, BackendError, childSource, createBackend, canCreate, canEdit, waitForDesigner, mintIdentity, useDeploymentApi } from '../app/scripts/host-core.mjs';
+import { ownerOnlyRefusal, supersededShapes } from '../app/scripts/host-state.mjs';
 
 function documentAt(depth) {
   let artifact = {'schema:name': 'Child', properties: {Link: {'schema:name': 'Link', _valueConstraints: {defaultValue: 'bad iri'}}}};
@@ -379,4 +380,199 @@ test('a lost new version absent while a child of its source changed stays unreso
   changed.properties.Keep['schema:description'] = 'Edited elsewhere';
   assert.equal(settle(state, {created: null, source: {data: changed, etag: '"2"'}, writable: true}), 'unresolved');
   assert.equal(state.etag, '"opened"');
+});
+
+// Before anything has loaded, the page is loading. Nothing is writable, saving or unsettled.
+test('a coordinator starts with nothing loaded, writable, pending or unsettled', () => {
+  const state = new DesignerCoordinator(acceptPayload);
+  assert.deepEqual([state.ready, state.writable, state.saving, state.checking, state.reloadRequired, state.uncertainCreation, state.loadFailed],
+    [false, false, false, false, false, false, false]);
+  assert.equal(state.canCheckSave, false); assert.equal(state.canRecheckAccess, false);
+  assert.equal(state.report({validationReport: {canSave: true, issues: []}}).phase, 'loading');
+  // Until a save is confirmed, whether the page holds changes is the designer's to say, and without a designer it holds none.
+  assert.equal(state.dirty({isDirty: false, currentArtifact: {}}), false);
+  assert.equal(state.dirty(null), false);
+  // A failed opening leaves a failed page with nothing unsettled to check.
+  state.failLoad();
+  assert.deepEqual([state.ready, state.writable, state.saving, state.checking, state.loadFailed, state.uncertainCreation, state.canCheckSave],
+    [false, false, false, false, true, false, false]);
+  assert.equal(state.report({validationReport: {canSave: true, issues: []}}).phase, 'failed');
+});
+test('a coordinator given no payload validator lets nothing be saved', () => {
+  const state = new DesignerCoordinator(), designer = {currentArtifact: {'schema:name': 'Study'}, validationReport: {canSave: true, issues: []}, validate() {return this.validationReport;}};
+  state.loaded({artifact: designer.currentArtifact, etag: '"one"', writable: true});
+  assert.equal(state.report(designer).canSave, false); assert.equal(state.beginSave(designer), null);
+});
+test('the report names the phase the page is in, and only a loaded, writable, active page can save', () => {
+  const {state, designer} = setup(1, false);
+  assert.equal(state.report(designer).canSave, false); assert.equal(state.report(designer).phase, 'ready');
+  state.loaded({artifact: designer.currentArtifact, etag: '"one"', writable: true});
+  const attempt = state.beginSave(designer);
+  assert.equal(state.report(designer).phase, 'saving');
+  state.finish(attempt);
+  assert.equal(state.report(designer).canSave, true);
+  state.dispose();
+  assert.equal(state.report(designer).phase, 'closed'); assert.equal(state.report(designer).canSave, false);
+  // A page that has closed takes no later opening.
+  state.loaded({artifact: designer.currentArtifact, etag: '"two"', writable: true});
+  assert.equal(state.etag, '"one"'); assert.equal(state.report(designer).phase, 'closed');
+});
+test('a save or check that is no longer current does not end the one that replaced it', () => {
+  const {state, designer} = setup();
+  const old = state.beginSave(designer);
+  state.loaded({artifact: designer.currentArtifact, etag: '"two"', writable: true});
+  const current = state.beginSave(designer);
+  state.finish(old); assert.equal(state.saving, true);
+  current.write = {createsIdentity: false, body: current.artifact};
+  state.failed(new BackendError(0), current); state.finish(current); assert.equal(state.saving, false);
+  const first = state.beginCheck();
+  state.loaded({artifact: designer.currentArtifact, etag: '"three"', writable: true});
+  const again = state.beginSave(designer);
+  again.write = {createsIdentity: false, body: again.artifact};
+  state.failed(new BackendError(0), again); state.finish(again);
+  const second = state.beginCheck();
+  assert.ok(second);
+  state.finishCheck(first); assert.equal(state.checking, true);
+  state.finishCheck(second); assert.equal(state.checking, false);
+  // A failure reported without the save it belongs to changes nothing.
+  assert.equal(state.failed(new BackendError(403)), undefined); assert.equal(state.canRecheckAccess, false);
+});
+// A write whose answer is a success status the page could not read may have been stored, as a lost answer may.
+for (const [status, unconfirmed] of [[199, false], [200, true], [204, true], [299, true], [300, false]])
+  test(`a write that failed with status ${status} is ${unconfirmed ? '' : 'not '}taken as possibly stored`, () => {
+    const {state, designer} = setup(), attempt = state.beginSave(designer);
+    attempt.write = {createsIdentity: false, body: attempt.artifact};
+    assert.equal(state.failed({status}, attempt), unconfirmed);
+    assert.equal(state.canCheckSave, unconfirmed);
+  });
+test('only a 412 naming the identity as present refuses a new version as occupied', () => {
+  const state = new DesignerCoordinator(acceptPayload), designer = {currentArtifact: {...OPENED, 'schema:name': 'Submitted'}, validationReport: {canSave: true, issues: []}, validate() {return this.validationReport;}};
+  state.loaded({artifact: OPENED, etag: '"opened"', writable: true});
+  const attempt = state.beginSave(designer);
+  attempt.write = {createsIdentity: true, operation: 'version', identity: 'https://repo.test/templates/draft', body: attempt.artifact};
+  assert.equal(state.failed(new BackendError(409, {errorKey: 'nodeAlreadyPresent'}), attempt), false);
+  assert.equal(state.uncertainCreation, false); assert.equal(state.canCheckSave, false);
+});
+test('server findings keep each row with a message, with its location or none, shown in the summary', () => {
+  const {state, designer} = setup(), attempt = state.beginSave(designer);
+  state.failed(new BackendError(400, {validationReport: {errors: [null, {location: '/schema:name'}, {message: 'No location'}],
+    warnings: [{message: 'Advisory', location: '/x'}]}}), attempt);
+  state.finish(attempt);
+  assert.deepEqual(state.report(designer).server, [
+    {message: 'No location', location: '', severity: 'error', source: 'server', shown: true},
+    {message: 'Advisory', location: '/x', severity: 'warning', source: 'server', shown: true},
+  ]);
+});
+test('a confirmed create or new version ends its identity, so the next one mints another', () => {
+  const {state, designer, attempt, id} = lost('version');
+  const fresh = new DesignerCoordinator(acceptPayload);
+  fresh.loaded({artifact: OPENED, etag: '"opened"', writable: true});
+  const next = fresh.beginSave(designer);
+  assert.equal(fresh.identity(() => id), id);
+  next.write = {createsIdentity: true, operation: 'version', identity: id, body: attempt.write.body};
+  fresh.committed(next, '"draft"', true);
+  assert.equal(fresh.identity(() => 'https://repo.test/templates/another'), 'https://repo.test/templates/another');
+  assert.equal(state.uncertainCreation, true);
+});
+// A create refused as occupied may find its identity holding exactly what it sent, which an earlier
+// attempt stored. The identity is adopted, but the designer's content is still not its baseline.
+test('a create refused as occupied whose identity holds what it sent is adopted, not committed', () => {
+  const {state, designer, body} = lost('create', 428);
+  const created = {data: stored(body, {'pav:createdOn': 'now', 'pav:createdBy': 'author'}), etag: '"1"'};
+  assert.equal(settle(state, {created, writable: true}), 'adopted');
+  assert.equal(state.reloadRequired, true); assert.equal(state.beginSave(designer), null);
+});
+test('an outcome read on a check that is no longer current settles nothing', () => {
+  const {state, body} = lost('create');
+  const check = state.beginCheck();
+  state.restoreRecovery(JSON.parse(JSON.stringify(state.captureRecovery())));
+  assert.equal(state.settleCreation(check, {created: {data: stored(body, {}), etag: '"1"'}, writable: true}), 'obsolete');
+  assert.equal(state.uncertainCreation, true); assert.equal(state.stored, undefined);
+});
+test('after a confirmed save, only the designer content and its draft findings make the page dirty', () => {
+  const {state, designer} = setup(), attempt = state.beginSave(designer);
+  state.committed(attempt, '"two"'); state.finish(attempt);
+  designer.validationReport = {canSave: true, issues: [{source: 'designer', severity: 'warning', message: 'Advisory'}]};
+  assert.equal(state.dirty(designer), false);
+  designer.validationReport = {canSave: true, issues: [{source: 'draft', severity: 'warning', message: 'Restored'}]};
+  assert.equal(state.dirty(designer), true);
+});
+
+// The payload Save would send is checked by the meta-schema validator whenever the designer reports
+// nothing that blocks it. Its verdict must be well formed, and only the findings that block a template save are listed.
+const verdictOf = verdict => {
+  const state = new DesignerCoordinator(() => verdict);
+  const designer = {currentArtifact: {'schema:name': 'Study'}, validationReport: {canSave: true, issues: [{source: 'designer', severity: 'warning', message: 'Advisory'}]}, validate() {return this.validationReport;}};
+  state.loaded({artifact: designer.currentArtifact, etag: '"one"', writable: true});
+  return state.report(designer);
+};
+for (const [label, verdict] of [
+  ['no verdict', null], ['a verdict without a decision', {findings: []}], ['a decision that is not a boolean', {canSave: 'yes', findings: []}],
+  ['no list of findings', {canSave: true}], ['a finding that is not an object', {canSave: false, findings: [null]}],
+  ['a finding without a path', {canSave: false, findings: [{message: 'Bad', code: 'required'}]}],
+  ['a finding without a message', {canSave: false, findings: [{path: '/x', code: 'required'}]}],
+  ['a finding without a code', {canSave: false, findings: [{path: '/x', message: 'Bad'}]}],
+  ['a refusal that names no finding', {canSave: false, findings: []}],
+  ['an acceptance beside a blocking finding', {canSave: true, findings: [{path: '/x', message: 'Bad', code: 'required'}]}],
+]) test(`a payload verdict with ${label} blocks saving`, () => {
+  const report = verdictOf(verdict);
+  assert.equal(report.canSave, false); assert.deepEqual(report.server, []);
+});
+test('a payload refusal lists its blocking findings beside the designer warnings, and a finding that does not block is not listed', () => {
+  const refused = verdictOf({canSave: false, findings: [{path: '/properties/A', message: 'Too long', code: 'maxLength'},
+    {path: '/properties/B', message: 'Not checked', code: 'semanticNotChecked'}]});
+  assert.equal(refused.canSave, false);
+  assert.deepEqual(refused.server, [{location: '/properties/A', message: 'Too long', severity: 'error', source: 'payload', shown: true}]);
+  const accepted = verdictOf({canSave: true, findings: [{path: '/properties/B', message: 'Not checked', code: 'semanticNotChecked'}]});
+  assert.equal(accepted.canSave, true); assert.deepEqual(accepted.server, []);
+});
+test('designer issues that are not objects are left out of the report', () => {
+  const {state, designer} = setup();
+  designer.validationReport = {canSave: true, issues: ['text', {severity: 'warning', message: 'Advisory'}]};
+  assert.deepEqual(state.report(designer).issues, []); assert.equal(state.report(designer).canSave, false);
+  designer.validationReport = {canSave: true, issues: [null, {severity: 'warning', message: 'Advisory'}]};
+  assert.deepEqual(state.report(designer).issues, []);
+});
+test('only a 403 under its own key is the owner-only refusal', () => {
+  assert.equal(ownerOnlyRefusal({status: 403, data: {errorKey: 'versioningOnlyByOwner'}}), true);
+  assert.equal(ownerOnlyRefusal({status: 400, data: {errorKey: 'versioningOnlyByOwner'}}), false);
+});
+test('a designer report lists only well-formed superseded shapes', () => {
+  const shape = {location: '/properties/Old', code: 'legacy'};
+  assert.deepEqual(supersededShapes({superseded: [null, 'text', ['/x'], {location: '/a', code: 1}, shape]}), [shape]);
+});
+// An assessed release is retained for Save and recovery exactly once, with the projection the designer holds of it.
+test('an assessed release is retained once, beside its projection, and nothing else is retained', () => {
+  const release = id => ({'@id': `https://repo.test/template-elements/${id}`, 'schema:name': id, 'bibo:status': 'bibo:published'});
+  const document = {'@id': 'urn:t', properties: {First: {type: 'array', items: {...release('first')}}, Second: {...release('second')},
+    Draft: {...release('draft'), 'bibo:status': 'bibo:draft'}}};
+  const {state} = setup();
+  const retained = () => state.captureRecovery().replacements;
+  state.rememberReplacement({...release('draft'), 'bibo:status': 'bibo:draft'}, document);
+  state.rememberReplacement(release('absent'), document);
+  assert.deepEqual(retained(), []);
+  state.rememberReplacement(release('second'), document);
+  state.rememberReplacement(release('first'), document);
+  state.rememberReplacement(release('second'), document);
+  assert.deepEqual(retained(), [{artifact: release('second'), projection: release('second')}, {artifact: release('first'), projection: release('first')}]);
+  assert.throws(() => state.rememberReplacement({...release('first'), 'schema:name': 'Changed'}, document));
+});
+
+test('a create refused as occupied whose identity then reads as absent may be saved again', () => {
+  const {state, designer, id} = lost('create', 428);
+  assert.equal(settle(state, {created: null, writable: true}), 'absent');
+  assert.equal(state.reloadRequired, false); assert.ok(state.beginSave(designer));
+  assert.equal(state.identity(() => assert.fail('a second identity was minted')), id);
+});
+test('a new version refused as occupied is journaled as the version it was, and restores', () => {
+  const state = new DesignerCoordinator(acceptPayload), designer = {currentArtifact: {...OPENED, 'schema:name': 'Submitted'}, validationReport: {canSave: true, issues: []}, validate() {return this.validationReport;}};
+  state.loaded({artifact: OPENED, etag: '"opened"', writable: true});
+  const attempt = state.beginSave(designer), id = state.identity(() => mintIdentity('templates'));
+  attempt.write = {createsIdentity: true, operation: 'version', identity: id, body: {...attempt.artifact, '@id': SOURCE}};
+  assert.equal(state.failed(new BackendError(412, {errorKey: 'nodeAlreadyPresent'}), attempt), true); state.finish(attempt);
+  const journal = JSON.parse(JSON.stringify(state.captureRecovery()));
+  assert.equal(journal.creation.occupied, undefined);
+  const restored = new DesignerCoordinator(acceptPayload); restored.loaded({artifact: OPENED, etag: '"opened"', writable: true});
+  restored.restoreRecovery(journal);
+  assert.equal(restored.canCheckSave, true); assert.equal(restored.creation.operation, 'version');
 });

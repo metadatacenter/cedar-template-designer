@@ -1,7 +1,8 @@
 import {saveArtifact} from './helpers/validation.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BackendError, routeFor, workspaceReturn, canEdit, createBackend, storageArtifact, childSource, useDeploymentApi } from '../app/scripts/host-core.mjs';
+import { BackendError, routeFor, workspaceReturn, canEdit, createBackend, storageArtifact, childSource, useDeploymentApi, openingMessage, saveMessage } from '../app/scripts/host-core.mjs';
+import { t } from '../app/scripts/i18n.mjs';
 const base = 'https://resource.example';
 // A create or new version mints its identity on the deployment's base.
 useDeploymentApi(base);
@@ -163,4 +164,76 @@ test('standalone stale field update propagates the conflict without retrying', a
   const h = harness([conflict]);
   await assert.rejects(saveArtifact({ ...h.options, route: { kind: 'field', collection: 'template-fields', id: 'field-id' } }), error => error === conflict);
   assert.equal(h.calls.length, 1);
+});
+
+// Every request carries the session, and one refresh serves every request that needs it at the same time.
+const answer = (body, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { ETag: '"v2"' } });
+test('requests carry the session, and only a body or a validator adds its header', async () => {
+  const calls = [];
+  const auth = { getToken: () => 'test-token', refreshToken: (_validity, success) => success(true) };
+  const request = createBackend(auth, 'session', async (url, opts) => { calls.push(opts.headers); return answer({}); });
+  await request(base);
+  await request(base, { method: 'PUT', body: artifact, etag: '"v1"' });
+  assert.deepEqual(calls, [
+    { Authorization: 'Bearer test-token', 'CEDAR-Client-Session-Id': 'session', Accept: 'application/json' },
+    { Authorization: 'Bearer test-token', 'CEDAR-Client-Session-Id': 'session', Accept: 'application/json', 'Content-Type': 'application/json', 'If-Match': '"v1"' },
+  ]);
+});
+test('requests made together share one session refresh, and a refresh that fails ends the session', async () => {
+  let finish;
+  const refreshes = [];
+  const auth = { getToken: () => 'test-token', refreshToken: (validity, success) => { refreshes.push(validity); finish = success; } };
+  const request = createBackend(auth, 'session', async () => answer({}));
+  const both = Promise.all([request(base), request(base)]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(refreshes, [30]);
+  finish(true);
+  await both;
+  const ended = createBackend({ getToken: () => 'test-token', refreshToken: (_validity, _success, failure) => failure() }, 'session', async () => answer({}));
+  await assert.rejects(ended(base), error => error instanceof BackendError && error.status === 401);
+});
+test('the server can ask for a refreshed session once, and a second refusal is reported', async () => {
+  for (const [first, retried] of [[answer({ suggestedAction: 'refreshToken' }, 403), true], [answer({}, 403), false]]) {
+    const refreshes = [];
+    let calls = 0;
+    const auth = { getToken: () => 'test-token', refreshToken: (validity, success) => { refreshes.push(validity); success(true); } };
+    const request = createBackend(auth, 'session', async () => (++calls === 1 ? first : answer(artifact)));
+    if (retried) assert.deepEqual((await request(base)).data, artifact);
+    else await assert.rejects(request(base), error => error instanceof BackendError && error.status === 403);
+    assert.deepEqual(refreshes, retried ? [30, -1] : [30]);
+  }
+  let calls = 0;
+  const auth = { getToken: () => 'test-token', refreshToken: (_validity, success) => success(true) };
+  const expired = createBackend(auth, 'session', async () => { calls++; return answer({ errorMessage: 'Expired' }, 401); });
+  await assert.rejects(expired(base), error => error instanceof BackendError && error.status === 401 && error.data.errorMessage === 'Expired');
+  assert.equal(calls, 2);
+});
+// A read that answers with something other than JSON has failed. A write's acknowledgement is the save's to judge.
+test('an unreadable answer fails a read, while a write passes it on without data', async () => {
+  const auth = { getToken: () => 'test-token', refreshToken: (_validity, success) => success(true) };
+  const request = createBackend(auth, 'session', async () => answer('<html>Sign in</html>'));
+  await assert.rejects(request(base), error => error instanceof BackendError && error.unreadable === true && error.message === t('Error.UnreadableAnswer'));
+  assert.deepEqual(await request(base, { method: 'PUT', body: artifact, etag: '"v1"' }), { data: null, etag: '"v2"' });
+  const refused = createBackend(auth, 'session', async () => answer('not json', 500));
+  await assert.rejects(refused(base), error => error instanceof BackendError && error.status === 500 && error.unreadable === false);
+});
+
+// A failure while the page opens speaks of opening, not of saving or of edits kept.
+test('an opening failure is described by what failed', () => {
+  assert.equal(openingMessage(new Error('Component missing')), 'Component missing');
+  assert.equal(openingMessage(new BackendError(200, null, { unreadable: true })), t('Error.UnreadableAnswer'));
+  assert.equal(openingMessage(new BackendError(0)), t('Error.Unreachable'));
+  assert.equal(openingMessage(new BackendError(401)), t('Error.SessionEnded'));
+  assert.equal(openingMessage(new BackendError(403)), t('Error.ForbiddenOpen'));
+  assert.equal(openingMessage(new BackendError(403), true), t('Error.ForbiddenCreate'));
+  assert.equal(openingMessage(new BackendError(500, { message: 'Down' })), t('Error.RequestFailed', { status: 500, detail: 'Down' }));
+  assert.equal(openingMessage(new BackendError(500, { errorMessage: 'Down' })), t('Error.RequestFailed', { status: 500, detail: 'Down' }));
+  assert.equal(openingMessage(new BackendError(404)), t('Error.RequestFailed', { status: 404, detail: t('Error.ReloadToRetry') }));
+});
+test('a save failure is described by what failed', () => {
+  assert.equal(new BackendError(401).message, t('Error.SessionExpired'));
+  assert.equal(new BackendError(200, null, { unreadable: true }).message, t('Error.UnreadableAnswer'));
+  // A server message keeps its own words, without the space around it, and ends as a sentence.
+  assert.equal(saveMessage(new BackendError(400, { message: ' Invalid. Folder identifier ' })),
+    t('Error.RequestFailed', { status: 400, detail: `Invalid. Folder identifier. ${t('Error.EditsKept')}` }));
 });

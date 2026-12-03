@@ -12,7 +12,7 @@ import { reusableSource, ReusableJournal } from './reusable-artifacts.mjs';
 import { t, counted, detectLanguage, setLanguage, localizeDocument } from './i18n.mjs';
 const language = setLanguage(detectLanguage(navigator.languages));
 localizeDocument(document);
-const ui = Object.fromEntries(['back', 'save', 'save-help', 'title', 'state', 'message', 'editor', 'version-dialog', 'version-message', 'version-explanation', 'reload', 'check-save', 'recheck-access', 'server-issues', 'server-issues-title', 'server-issues-list', 'draft-offer', 'restore-draft', 'discard-draft', 'draft-storage-error', 'sign-in-again'].map(id => [id, document.getElementById(id)]));
+const ui = Object.fromEntries(['back', 'save', 'save-help', 'title', 'state', 'message', 'editor', 'version-dialog', 'version-message', 'version-explanation', 'reload', 'check-save', 'recheck-access', 'server-issues', 'server-issues-title', 'server-issues-list', 'draft-offer', 'draft-offer-text', 'restore-draft', 'discard-draft', 'draft-storage-error', 'sign-in-again'].map(id => [id, document.getElementById(id)]));
 // Payloads are checked with the meta-schema validator the designer carries, chosen once it is connected.
 let validateArtifact;
 const validatePayload = artifact => validateArtifact(artifact);
@@ -24,10 +24,32 @@ let unreadable = false, openingAccessRefused = false, forwardedFindings;
 // create in. It decides what the page says, and whether an access check could change anything.
 let readOnlyReason = null;
 const READ_ONLY_MESSAGES = {published: 'Message.ReadOnlyPublished', access: 'Message.ReadOnly', folder: 'Message.ReadOnlyFolder'};
+// The same notices without Recheck access, for while that control is not shown, as during the offer of a retained draft.
+const READ_ONLY_MESSAGES_WITHOUT_RECHECK = {access: 'Message.ReadOnlyAskOwner', folder: 'Message.ReadOnlyFolderAskOwner'};
+// Whether the message area shows the read-only notice, which follows Recheck access when the offer is settled.
+let readOnlyNoticeShown = false;
 // The read that settles a lost create or new version was refused for the session.
 let creationCheckSignedOut = false;
-function message(text, error = false) { ui.message.textContent = text; ui.message.dataset.tone = error ? 'error' : 'info'; }
+function message(text, error = false) { ui.message.textContent = text; ui.message.dataset.tone = error ? 'error' : 'info'; readOnlyNoticeShown = false; }
+/** Say why a clean opening is read only, naming Recheck access only while it is shown. Call after update(). */
+function showReadOnlyNotice() {
+  const key = ui['recheck-access'].hidden ? READ_ONLY_MESSAGES_WITHOUT_RECHECK[readOnlyReason] ?? READ_ONLY_MESSAGES[readOnlyReason] : READ_ONLY_MESSAGES[readOnlyReason];
+  message(t(key));
+  readOnlyNoticeShown = true;
+}
+/**
+ * What the page says once a retained draft is restored. While saving stays blocked, it names only the
+ * recovery control the page shows; Check whether it saved and Recheck access are never shown together,
+ * and Sign in again is always shown beside Recheck access. Call after update().
+ */
+function restoredMessage() {
+  if (!state.reloadRequired) return t('Draft.Restored');
+  return t(!ui['check-save'].hidden ? 'Draft.RestoredCheckSave' : !ui['recheck-access'].hidden ? 'Draft.RestoredRecheckAccess' :
+    !ui['sign-in-again'].hidden ? 'Draft.RestoredSignIn' : 'Draft.RestoredBlocked');
+}
 function dirty() { return !leaving && state.dirty(designer); }
+/** Show `key`'s text in `element`, and keep it there when the language changes. */
+function localize(element, key) { element.dataset.i18n = key; element.textContent = t(key); }
 // A new field opens its type chooser as a dialog over the whole page, which would cover the offer of a
 // retained draft and leave neither Restore nor Discard reachable. The chooser waits for that decision.
 function choiceWouldCoverOffer() { return route?.kind === 'field' && !route.id && Boolean(offeredDraft); }
@@ -95,12 +117,16 @@ function update() {
   }
   ui.save.disabled = !report.canSave || Boolean(offeredDraft);
   ui['draft-offer'].hidden = !offeredDraft;
+  // An artifact never saved has no stored version to go back to, so its offer says discarding starts again.
+  localize(ui['draft-offer-text'], route?.id ? 'Draft.Offer' : 'Draft.OfferNew');
   if (offeredDraft) ui.editor.setAttribute('data-draft-pending', '');
   else ui.editor.removeAttribute('data-draft-pending');
   ui['restore-draft'].disabled = state.saving || state.checking || !designer || (!state.ready && !state.loadFailed);
   ui['discard-draft'].disabled = state.saving || state.checking;
   ui.reload.hidden = !(state.loadFailed || state.reloadRequired) || state.uncertainCreation || unreadable || canRecheckOpeningAccess();
   ui.reload.disabled = state.saving || state.checking;
+  // Reloading drops what the designer holds, so while it holds changes the button says it discards them.
+  localize(ui.reload, dirty() ? 'Header.DiscardAndReopen' : 'Header.Reload');
   ui['check-save'].hidden = !state.canCheckSave;
   ui['check-save'].disabled = state.saving || state.checking;
   ui['recheck-access'].hidden = !(state.canRecheckAccess || canRecheckOpeningAccess());
@@ -137,7 +163,9 @@ function update() {
   ui.state.dataset.saveState = String(!state.saving && state.writable);
   ui.state.dataset.dirty = String(!state.saving && state.writable && dirty());
   // Until it is edited, an artifact is unmodified, whether read from the server or new; only a save made here is reported as saved.
-  ui.state.textContent = t(state.loadFailed ? 'State.LoadFailed' : !state.ready ? 'Page.Loading' : state.canCheckSave ? 'State.SaveUnconfirmed' : state.reloadRequired ? 'State.ReloadRequired' : state.saving ? 'State.Saving' : !state.writable ? 'State.ReadOnly' : dirty() ? 'State.Modified' : saved ? 'State.Saved' : 'State.Unmodified');
+  // Recheck access can lift a block on saving without a reload, so while it is offered the status does not ask for one.
+  ui.state.textContent = t(state.loadFailed ? 'State.LoadFailed' : !state.ready ? 'Page.Loading' : state.canCheckSave ? 'State.SaveUnconfirmed' :
+    state.canRecheckAccess ? 'State.SavingBlocked' : state.reloadRequired ? 'State.ReloadRequired' : state.saving ? 'State.Saving' : !state.writable ? 'State.ReadOnly' : dirty() ? 'State.Modified' : saved ? 'State.Saved' : 'State.Unmodified');
   if (designer) {
     designer.readOnly = !state.writable || choiceWouldCoverOffer();
     designer.inert = !state.ready || state.loadFailed || state.saving || Boolean(offeredDraft);
@@ -149,11 +177,12 @@ function update() {
   else ui.editor.removeAttribute('tabindex');
   keepDraft();
 }
-window.addEventListener('pagehide', () => state.dispose());
+window.addEventListener('pagehide', () => { request?.dispose(); state.dispose(); });
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 window.addEventListener('beforeunload', event => {
   keepDraft();
   if (!leaving && (dirty() || state.saving)) { event.preventDefault(); event.returnValue = ''; }
+  else request?.dispose();
 });
 function leave() {
   leaving = true;
@@ -280,14 +309,14 @@ ui['restore-draft'].addEventListener('click', () => {
     designer.restoreDraft(offeredDraft.draft);
     state.restoreRecovery(offeredDraft.coordinator);
     offeredDraft = null; ui.editor.hidden = false;
-    message(t(state.reloadRequired ? 'Draft.RestoredGuarded' : 'Draft.Restored'), state.reloadRequired);
     update();
+    message(restoredMessage(), state.reloadRequired);
   } catch { message(t('Draft.Invalid'), true); }
 });
 ui['discard-draft'].addEventListener('click', () => {
   if (!offeredDraft || state.saving || state.checking) return;
   if (!discardable(offeredDraft)) { message(t('Draft.UnknownCreate'), true); return; }
-  if (window.confirm(t('Message.ConfirmDiscard'))) { clearDraft(); update(); }
+  if (window.confirm(t('Message.ConfirmDiscard'))) { clearDraft(); update(); if (readOnlyNoticeShown) showReadOnlyNotice(); }
 });
 function confirmVersion(impact) {
   const count = impact.numberOfInstances;
@@ -505,8 +534,8 @@ try {
     }
     designer.readOnly = !state.writable || choiceWouldCoverOffer();
     ui.editor.hidden = false;
-    if (!state.reloadRequired) message(state.writable ? '' : t(READ_ONLY_MESSAGES[readOnlyReason]));
     update();
+    if (!state.reloadRequired) { if (state.writable) message(''); else showReadOnlyNotice(); }
   }
 } catch (error) {
   // A freshly loaded component can restore a retained draft even if the server read failed.

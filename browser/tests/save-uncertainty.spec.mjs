@@ -117,8 +117,9 @@ for (const operation of ['create', 'version'])
     page.on('dialog', dialog => dialog.accept());await page.reload();
     await expect(page.locator('#draft-offer')).toBeVisible();await expect(page.locator('#check-save')).toBeHidden();
     await page.locator('#restore-draft').click();
-    await expect(page.locator('#message')).toHaveText(text('en', 'Draft.RestoredGuarded'));
+    await expect(page.locator('#message')).toHaveText(text('en', 'Draft.RestoredCheckSave'));
     await expect(page.locator('#save')).toBeDisabled();await expect(page.locator('#check-save')).toBeVisible();
+    await expect(page.locator('#recheck-access')).toBeHidden();
     await page.locator('#check-save').click();
     await expect(page.locator('#message')).toHaveText(text('en', 'Message.ChangesKept'));
     await expect(page.locator('#check-save')).toBeHidden();await expect(page.locator('#save')).toBeEnabled();
@@ -171,6 +172,9 @@ test('a create journaled before identities were sent keeps its guard and offers 
   await page.locator('#restore-draft').click();
   await expect(page.locator('#save')).toBeDisabled();
   await expect(page.locator('#check-save')).toBeHidden();await expect(page.locator('#reload')).toBeHidden();
+  // No recovery control is shown, so the restored notice names none.
+  await expect(page.locator('#recheck-access')).toBeHidden();await expect(page.locator('#sign-in-again')).toBeHidden();
+  await expect(page.locator('#message')).toHaveText(text('en', 'Draft.RestoredBlocked'));
   expect(state.writes).toHaveLength(1);
 });
 

@@ -36,6 +36,7 @@ function sharedEditorsRun() {
 }
 
 export default defineConfig({
+  reporter: [[process.env.CI ? "line" : "list"], ["json", { outputFile: `test-reports/cedar-playwright-${process.pid}.json` }]],
   workers: process.env.CEDAR_TEST_WORKERS
     ? Number(process.env.CEDAR_TEST_WORKERS)
     : undefined,

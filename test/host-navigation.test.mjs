@@ -9,13 +9,33 @@ import * as reusables from '../app/scripts/reusable-artifacts.mjs';
 import * as policy from '../app/scripts/json-policy.mjs';
 import * as i18n from '../app/scripts/i18n.mjs';
 
+// Node 25 and later define Web Storage, but the Node 24 this repository builds with does not. The
+// page's draft store falls back to the global sessionStorage, so the tests supply one in memory. Its
+// methods sit on the prototype, as a browser's do, so a test can replace setItem there.
+if (globalThis.sessionStorage === undefined) {
+  class MemoryStorage {
+    #items = new Map();
+    get length() { return this.#items.size; }
+    key(index) { return [...this.#items.keys()][index] ?? null; }
+    getItem(key) { return this.#items.has(String(key)) ? this.#items.get(String(key)) : null; }
+    setItem(key, value) { this.#items.set(String(key), String(value)); }
+    removeItem(key) { this.#items.delete(String(key)); }
+    clear() { this.#items.clear(); }
+  }
+  globalThis.Storage = MemoryStorage;
+  globalThis.sessionStorage = new MemoryStorage();
+}
+
 // Exercise the real DOM wiring and navigation order with controlled I/O. In particular,
 // location.assign fires beforeunload synchronously, before a handler's finally block runs.
 // With an impact, a save asks the version dialog first, as a template change that needs a new version does.
 // With realSave, the host's own saveArtifact writes to the repository below instead of awaiting resolveSave.
-async function host(isDirty = true, languages = ['en-US'], existing = false, impact = null, realSave = false) {
-  const events = new Map(), nodes = new Map(), navigations = [], requests = [];
-  let resolveSave, rejectSave;
+// With writable false, the person may not edit the artifact or create in the folder. An opening error
+// answers the artifact's read. With retained, the designer captures and restores drafts as CED does, so the
+// host retains them in sessionStorage, which the caller clears.
+async function host(isDirty = true, languages = ['en-US'], existing = false, impact = null, realSave = false, { writable = true, opening, retained = false } = {}) {
+  const events = new Map(), nodes = new Map(), navigations = [], requests = [], logins = [], access = { writable };
+  let resolveSave, rejectSave, pendingSave;
   const saved = new Promise((resolve, reject) => { resolveSave = resolve; rejectSave = reject; });
   const designer = {
     isDirty, canSave: true, currentArtifact: {}, validationReport: { canSave: true, issues: [] }, validate: () => ({ canSave: true, issues: [] }),
@@ -29,6 +49,10 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
       if (this.started) { this.isDirty = false; this.currentArtifact = structuredClone(source); }
     },
   };
+  if (retained) Object.assign(designer, {
+    captureDraft() { return { format: 'cedar-designer-draft', version: 1, state: JSON.stringify(this.currentArtifact) }; },
+    restoreDraft(draft) { this.currentArtifact = JSON.parse(draft.state); this.isDirty = true; },
+  });
   const node = id => {
     if (!nodes.has(id)) nodes.set(id, {
       dataset: {}, attributes: {}, addEventListener: (event, callback) => events.set(`${id}:${event}`, callback),
@@ -47,6 +71,7 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
     search: `?folderId=folder-id&returnTo=${encodeURIComponent('https://workspace.example/folders/folder-id')}`,
     get href() { return `https://designer.example${this.pathname}${this.search}`; },
     assign: url => navigations.push({ url, blocked: unload() }),
+    reload: () => navigations.push({ reload: true }),
   };
   const window = {
     addEventListener: (event, callback) => events.set(event, callback),
@@ -56,6 +81,7 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
     KeycloakUserHandler: class {
       initUserHandler(resolve) { resolve(true); }
       getParsedToken() { return { sub: 'test-user' }; }
+      doLogin() { logins.push(location.pathname); }
     },
   };
   const document = {
@@ -78,6 +104,7 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
   // server whose answer is lost does, and `refused` leaves everything as it was.
   const repository = new Map(), impacts = [], faults = [];
   if (existing) repository.set('template-id', { data: { '@id': 'template-id', 'schema:name': 'Study', 'pav:version': '0.0.1', 'bibo:status': 'bibo:draft' }, etag: '"one"' });
+  if (opening) repository.set('template-id', opening);
   let revision = 0;
   const store = (id, data, identity = id) => {
     const entry = { data: { ...structuredClone(data), '@id': identity }, etag: `"${++revision}"` };
@@ -125,8 +152,10 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
       return structuredClone(entry);
     }
     if (method === 'GET' && !rest && collection === 'templates') throw new core.BackendError(404);
-    return { data: { '@id': 'template-id', homeFolderId: 'home', currentUserPermissions: {capabilities: ['createInFolder', 'updateResource']} }, etag: '"one"' };
+    return { data: { '@id': 'template-id', homeFolderId: 'home', currentUserPermissions: {capabilities: access.writable ? ['createInFolder', 'updateResource'] : []} }, etag: '"one"' };
   };
+  // Navigation probes inspect the guard without actually leaving this fake page.
+  request.dispose = () => {};
   const source = (await readFile(new URL('../app/scripts/host.mjs', import.meta.url), 'utf8'))
     .replace(/^import \{[^;]+from '\.\/json-policy\.mjs';/m, 'const { JsonSourcePolicy, TextPolicy } = policy;')
     .replace(/^import \{iconSvg\} from [^;]+;/m, 'const iconSvg = () => "";')
@@ -140,19 +169,25 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
   );
   await run(window, document, location, fetch, { whenDefined: async () => {}, get: () => true },
     { randomUUID: () => 'session' }, { languages }, { ...core,
-      canEdit: () => true,
+      canEdit: (_report, artifact) => access.writable && artifact['bibo:status'] !== 'bibo:published',
       DesignerCoordinator: class extends core.DesignerCoordinator { constructor() { super(acceptPayload); } },
       createBackend: () => request,
-      saveArtifact: realSave ? saveArtifact : options => impact ? options.confirmVersion(impact).then(confirmed => confirmed ? saved : null) : saved,
+      saveArtifact: realSave ? saveArtifact : options => { pendingSave = options; return impact ? options.confirmVersion(impact).then(confirmed => confirmed ? saved : null) : saved; },
     }, i18n, drafts, policy, reusables, preferenceModule);
   designer.started = true;
-  assert.equal(node('save').disabled, false);
-  // The e2e smokes match these English texts exactly.
-  if (i18n.language === 'en') assert.equal(node('state').textContent, isDirty ? 'Modified' : 'Unmodified');
+  if (writable && !opening && !retained) {
+    assert.equal(node('save').disabled, false);
+    // The e2e smokes match these English texts exactly.
+    if (i18n.language === 'en') assert.equal(node('state').textContent, isDirty ? 'Modified' : 'Unmodified');
+  }
   const closeVersion = choice => { node('version-dialog').returnValue = choice; events.get('version-dialog:close')(); };
   return { change: () => events.get('designer:dirtyChange')(), announce: detail => events.get('designer:preferencesChange')({ detail }), closeVersion, designer, document, unload, navigations, resolveSave, rejectSave,
     save: () => events.get('save:click')(), back: () => events.get('back:click')(), check: () => events.get('check-save:click')(),
-    recheck: () => events.get('recheck-access:click')(), node, location, window, requests, repository, impacts, faults };
+    recheck: () => events.get('recheck-access:click')(), signIn: () => events.get('sign-in-again:click')(), reload: () => events.get('reload:click')(),
+    restore: () => events.get('restore-draft:click')(), discard: () => events.get('discard-draft:click')(),
+    // Without realSave, report that the pending save sent its write, as the host's saveArtifact does just before sending it.
+    sendWrite: write => pendingSave.onWrite(write),
+    node, location, window, requests, repository, impacts, faults, logins, access };
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -514,7 +549,8 @@ for (const [label, refusal, message] of [
   // Nothing was stored. The page reports the refusal in the existing words and does not take it for a possible success.
   assert.equal(h.location.pathname, '/templates/edit/template-id');
   assert.equal(h.node('message').textContent, message);
-  assert.equal(h.node('state').textContent, refusal.status === 400 ? 'Modified' : 'Reload required');
+  // Recheck access can lift a refused permission without a reload, so the status does not ask for one.
+  assert.equal(h.node('state').textContent, refusal.status === 400 ? 'Modified' : 'Saving blocked');
   assert.equal(h.designer.currentArtifact['schema:name'], 'Study, revised');
   assert.deepEqual(h.repository.get('template-id'), opened);
   assert.deepEqual(successors(h), []);
@@ -568,13 +604,13 @@ for (const [label, refusal, message] of [
   assert.deepEqual(versionWrites(h).map(({ draftId, etag }) => [draftId, etag]), [[MINTED, '"one"'], [MINTED, '"one"']]);
 });
 
-test('a new version whose answer is lost sends nothing more until Check save status finds it absent', async t => {
+test('a new version whose answer is lost sends nothing more until Check whether it saved finds it absent', async t => {
   const uuid = minting(t);
   const h = await host(true, ['en-US'], true, null, true);
   h.designer.currentArtifact = { ...h.repository.get('template-id').data, 'schema:name': 'Study, revised' };
   h.faults.push({ refused: new core.BackendError(500) });
   await saveNewVersion(h);
-  assert.match(h.node('message').textContent, /^We could not confirm whether your changes were saved/);
+  assert.match(h.node('message').textContent, /^Your last save got no reply, so the Designer cannot tell whether it was stored/);
   assert.deepEqual(shown(h), ['check-save']);
   const before = h.requests.length;
   await h.save();
@@ -601,7 +637,7 @@ for (const later of [false, true]) test(`a new version that committed although i
   if (later) { h.designer.currentArtifact = { ...h.designer.currentArtifact, 'schema:name': 'Study, later' }; h.change(); }
   await h.check();
   assert.equal(h.location.pathname, `/templates/edit/${UUID}`);
-  assert.equal(h.node('message').textContent, 'The stored version matches your submitted changes. Your current edits have been kept.');
+  assert.equal(h.node('message').textContent, 'Your last save was stored. Changes made since then are still here.');
   assert.equal(h.node('state').textContent, later ? 'Modified' : 'Saved');
   assert.equal(h.designer.currentArtifact['schema:name'], later ? 'Study, later' : 'Study, revised');
   assert.deepEqual(shown(h), []);
@@ -623,13 +659,13 @@ for (const later of [false, true]) test(`a create that committed although its an
   h.designer.currentArtifact = { 'schema:name': 'Study' };
   h.faults.push({ committed: new core.BackendError(0) });
   await h.save();
-  assert.match(h.node('message').textContent, /^We could not confirm whether your changes were saved/);
+  assert.match(h.node('message').textContent, /^Your last save got no reply, so the Designer cannot tell whether it was stored/);
   assert.equal(h.node('state').textContent, 'Save status unconfirmed');
   assert.deepEqual(shown(h), ['check-save']);
   if (later) { h.designer.currentArtifact = { 'schema:name': 'Study, later' }; h.change(); }
   await h.check();
   assert.equal(h.location.pathname, `/templates/edit/${UUID}`);
-  assert.equal(h.node('message').textContent, 'The stored version matches your submitted changes. Your current edits have been kept.');
+  assert.equal(h.node('message').textContent, 'Your last save was stored. Changes made since then are still here.');
   assert.equal(h.node('state').textContent, later ? 'Modified' : 'Saved');
   assert.deepEqual(shown(h), []);
   if (!later) assert.deepEqual(h.designer.loads.at(-1), h.repository.get(UUID).data);
@@ -670,7 +706,7 @@ test('a create refused as occupied is checked, never taken for success or failur
   const earlier = { 'schema:name': 'Study', '@id': MINTED, 'pav:version': '0.0.1', 'bibo:status': 'bibo:draft' };
   h.repository.set(UUID, { data: earlier, etag: '"7"' });
   await h.save();
-  assert.match(h.node('message').textContent, /^We could not confirm whether your changes were saved/);
+  assert.match(h.node('message').textContent, /^Your last save got no reply, so the Designer cannot tell whether it was stored/);
   assert.deepEqual(shown(h), ['check-save']);
   const before = h.requests.length;
   await h.check();
@@ -678,6 +714,7 @@ test('a create refused as occupied is checked, never taken for success or failur
   // and the artifact must be reloaded before another save, as a new artifact the designer has not adopted is.
   assert.equal(h.location.pathname, `/templates/edit/${UUID}`);
   assert.equal(h.node('message').textContent, 'Saved as a new artifact. Further changes remain here; reload the saved artifact before saving again.');
+  assert.equal(h.node('message').dataset.tone, 'error');
   assert.equal(h.node('state').textContent, 'Reload required');
   assert.equal(h.designer.currentArtifact['schema:name'], 'Study, extended');
   assert.deepEqual(shown(h), ['reload']);
@@ -787,4 +824,282 @@ test('the host opens and takes a change of preferences when the browser withhold
   assert.equal('preferences' in h.designer, false);
   assert.doesNotThrow(() => h.announce({ showRequired: false }));
   assert.equal(h.node('save').disabled, false);
+});
+
+// A clean opening that cannot be edited says why. Checking access again or signing in again is offered
+// only where it could change that, and neither writes a recovery draft.
+for (const [label, existing, options, notice, controls] of [
+  ['an artifact the person may not edit', true, { writable: false }, 'Message.ReadOnly', ['recheck-access', 'sign-in-again']],
+  ['a published artifact', true, { opening: { data: { '@id': 'template-id', 'schema:name': 'Study', 'bibo:status': 'bibo:published' }, etag: '"one"' } },
+    'Message.ReadOnlyPublished', []],
+  ['a folder the person may not create in', false, { writable: false }, 'Message.ReadOnlyFolder', ['recheck-access', 'sign-in-again']],
+]) test(`${label} opens read only and says why`, async t => {
+  t.after(() => sessionStorage.clear());
+  const h = await host(false, ['en-US'], existing, null, false, options);
+  assert.equal(h.node('state').textContent, i18n.t('State.ReadOnly'));
+  assert.equal(h.node('message').textContent, i18n.t(notice));
+  assert.deepEqual(shown(h), controls);
+  assert.equal(h.node('save').disabled, true);
+  assert.equal(h.designer.readOnly, true);
+  if (!controls.length) return;
+  h.signIn();
+  assert.equal(h.logins.length, 1);
+  assert.equal(sessionStorage.length, 0);
+  // Access is checked again by opening the page again, which reads content and access together.
+  await h.recheck();
+  assert.deepEqual(h.navigations, [{ reload: true }]);
+});
+
+// An opening read refused for the session or for access may succeed once the person signs in again or is
+// given access, so the page offers those rather than a reload. Any other failure offers the reload.
+for (const [status, notice, controls] of [
+  [401, i18n.t('Error.SessionEnded'), ['recheck-access', 'sign-in-again']],
+  [403, i18n.t('Error.ForbiddenOpen'), ['recheck-access', 'sign-in-again']],
+  [500, i18n.t('Error.RequestFailed', { status: 500, detail: i18n.t('Error.ReloadToRetry') }), ['reload']],
+]) test(`an opening read refused with ${status} offers ${controls.join(' and ')}`, async t => {
+  t.after(() => sessionStorage.clear());
+  const h = await host(false, ['en-US'], true, null, false, { opening: new core.BackendError(status) });
+  assert.equal(h.node('state').textContent, i18n.t('State.LoadFailed'));
+  assert.equal(h.node('message').textContent, notice);
+  assert.equal(h.node('message').dataset.tone, 'error');
+  assert.deepEqual(shown(h), controls);
+  assert.equal(h.node('save').disabled, true);
+});
+
+// A retained draft is offered before the designer can be edited. Once restored, the page names the
+// recovery control it shows, or none when saving is not blocked. Reload stays available beside any of them.
+const SCOPE = drafts.draftScope('https://resource.example', 'test-user', { collection: 'templates', id: 'template-id' }, 'folder-id');
+const OPENED = { '@id': 'template-id', 'schema:name': 'Study', 'pav:version': '0.0.1', 'bibo:status': 'bibo:draft' };
+/** Retain a draft of the opened template as an earlier page would, after `prepare` acts on its coordinator. */
+function retain(t, prepare = () => {}, { scope = SCOPE, opening = { artifact: OPENED, etag: '"one"', writable: true } } = {}) {
+  t.after(() => sessionStorage.clear());
+  const state = new core.DesignerCoordinator(acceptPayload);
+  state.loaded(opening);
+  const component = { currentArtifact: { ...(opening.artifact ?? {}), 'schema:name': 'Study, retained' }, isDirty: true,
+    validationReport: { canSave: true, issues: [] }, validate() { return this.validationReport; },
+    captureDraft() { return { format: 'cedar-designer-draft', version: 1, state: JSON.stringify(this.currentArtifact) }; } };
+  prepare(state, component);
+  const store = new drafts.DesignerDraftStore(scope);
+  store.write(store.capture(component, state));
+  return store;
+}
+const refuse = error => (state, component) => {
+  const attempt = state.beginSave(component);
+  attempt.write = { createsIdentity: false, body: attempt.artifact };
+  state.failed(error, attempt); state.finish(attempt);
+};
+for (const [label, prepare, notice, status, controls] of [
+  ['unsaved edits', undefined, 'Draft.Restored', 'State.Modified', []],
+  ['a save refused for access', refuse(new core.BackendError(403)), 'Draft.RestoredRecheckAccess', 'State.SavingBlocked', ['recheck-access', 'sign-in-again', 'reload']],
+  ['a save whose answer was lost', refuse(new core.BackendError(0)), 'Draft.RestoredCheckSave', 'State.SaveUnconfirmed', ['check-save', 'reload']],
+]) test(`a retained draft holding ${label} is offered first, then restored with its own notice`, async t => {
+  retain(t, prepare);
+  const h = await host(false, ['en-US'], true, null, false, { retained: true });
+  assert.deepEqual(shown(h), ['draft-offer']);
+  assert.equal(h.node('save').disabled, true);
+  assert.equal(h.designer.inert, true);
+  assert.equal(h.node('editor').attributes['data-draft-pending'], '');
+  assert.equal(h.node('editor').attributes.tabindex, '0');
+  h.restore();
+  assert.equal(h.designer.currentArtifact['schema:name'], 'Study, retained');
+  assert.equal(h.node('message').textContent, i18n.t(notice));
+  assert.equal(h.node('message').dataset.tone, controls.length ? 'error' : 'info');
+  assert.equal(h.node('state').textContent, i18n.t(status));
+  assert.deepEqual(shown(h), controls);
+  assert.equal(h.node('save').disabled, controls.length > 0);
+  assert.equal(h.designer.inert, false);
+  assert.equal(h.node('editor').attributes.tabindex, undefined);
+});
+// A draft retained while the page held no ETag restores with saving blocked, and only a reload is offered.
+test('a retained draft from an opening without a validator restores blocked, offering only a reload', async t => {
+  retain(t, state => { state.reloadRequired = true; }, { opening: { artifact: OPENED, etag: null, writable: true } });
+  const h = await host(false, ['en-US'], true, null, false, { retained: true });
+  h.restore();
+  assert.equal(h.node('message').textContent, i18n.t('Draft.RestoredBlocked'));
+  assert.deepEqual(shown(h), ['reload']);
+});
+// A create draft restored where the person may no longer create can be saved only after signing in again.
+test('a retained create restored into a folder the person may not create in offers Sign in again', async t => {
+  const scope = drafts.draftScope('https://resource.example', 'test-user', { collection: 'templates', id: '' }, 'folder-id');
+  retain(t, undefined, { scope, opening: { writable: true } });
+  const h = await host(false, ['en-US'], false, null, false, { retained: true, writable: false });
+  h.restore();
+  assert.equal(h.node('message').textContent, i18n.t('Draft.RestoredSignIn'));
+  assert.deepEqual(shown(h), ['sign-in-again', 'reload']);
+  h.signIn();
+  assert.equal(h.logins.length, 1);
+  assert.equal(JSON.parse(sessionStorage.getItem(`cedar.designer.draft:${scope}`)).draft.state, JSON.stringify({ 'schema:name': 'Study, retained' }));
+});
+test('a retained draft the coordinator cannot restore is reported and still offered', async t => {
+  const store = retain(t);
+  const value = store.read();
+  store.write({ ...value, coordinator: { ...value.coordinator, committed: 'yes' } });
+  const h = await host(false, ['en-US'], true, null, false, { retained: true });
+  h.restore();
+  assert.equal(h.node('message').textContent, i18n.t('Draft.Invalid'));
+  assert.deepEqual(shown(h), ['draft-offer']);
+  assert.notEqual(h.designer.currentArtifact['schema:name'], 'Study, retained');
+});
+// While a draft is offered over a read-only opening, neither Recheck access nor Sign in again is shown, so the notice does not name them.
+test('discarding a draft offered over a read-only opening shows the notice that names Recheck access', async t => {
+  retain(t);
+  const h = await host(false, ['en-US'], true, null, false, { retained: true, writable: false });
+  assert.equal(h.node('message').textContent, i18n.t('Message.ReadOnlyAskOwner'));
+  assert.deepEqual(shown(h), ['draft-offer']);
+  h.discard();
+  assert.equal(h.node('message').textContent, i18n.t('Message.ReadOnly'));
+  assert.deepEqual(shown(h), ['recheck-access', 'sign-in-again']);
+  assert.equal(sessionStorage.length, 0);
+});
+test('a retained create whose answer was lost cannot be discarded', async t => {
+  const scope = drafts.draftScope('https://resource.example', 'test-user', { collection: 'templates', id: '' }, 'folder-id');
+  const minted = 'https://repo.example/templates/6a3d1f0e-2b4c-4d5e-8f60-718293a4b5c6';
+  core.useDeploymentApi('https://resource.example');
+  retain(t, (state, component) => {
+    const attempt = state.beginSave(component);
+    attempt.write = { createsIdentity: true, operation: 'create', identity: state.identity(() => minted), body: { ...attempt.artifact, '@id': minted } };
+    state.failed(new core.BackendError(0), attempt); state.finish(attempt);
+  }, { scope, opening: { writable: true } });
+  const h = await host(false, ['en-US'], false, null, false, { retained: true });
+  h.discard();
+  assert.equal(h.node('message').textContent, i18n.t('Draft.UnknownCreate'));
+  assert.deepEqual(shown(h), ['draft-offer']);
+  assert.notEqual(sessionStorage.getItem(`cedar.designer.draft:${scope}`), null);
+});
+
+// An update whose answer was lost, or that was refused for access, is checked by reading the artifact and
+// the person's access again. Each outcome has its own notice, and only an outcome that settles the save lifts the block.
+for (const [label, fault, before, notice, settled] of [
+  ['stored although its answer was lost', { committed: new core.BackendError(0) }, () => {}, 'Message.SaveConfirmed', true],
+  ['not stored, its answer lost', { refused: new core.BackendError(0) }, () => {}, 'Message.SaveUnchanged', true],
+  ['lost while someone else changed the template', { refused: new core.BackendError(0) },
+    h => h.repository.set('template-id', { data: { ...OPENED, 'schema:name': 'Edited elsewhere' }, etag: '"other"' }), 'Error.RecoveryUnresolved', false],
+  ['lost while the person lost access', { refused: new core.BackendError(0) }, h => { h.access.writable = false; }, 'Error.RecoveryReadOnly', false],
+  ['lost when the template cannot be read', { refused: new core.BackendError(0) }, h => h.repository.set('template-id', new core.BackendError(503)), 'Error.RecoveryUnavailable', false],
+  ['refused for access that is restored', { refused: new core.BackendError(403) }, () => {}, 'Message.AccessRestored', true],
+  ['refused for access that is still refused', { refused: new core.BackendError(403) }, h => { h.access.writable = false; }, 'Error.RecoveryReadOnly', false],
+  ['refused for access when the template cannot be read', { refused: new core.BackendError(403) }, h => h.repository.set('template-id', new core.BackendError(503)), 'Error.AccessUnavailable', false],
+]) test(`an update ${label} is checked with its own notice`, async () => {
+  const h = await host(true, ['en-US'], true, null, true);
+  h.designer.currentArtifact = { ...h.repository.get('template-id').data, 'schema:name': 'Study, revised' };
+  h.faults.push(fault);
+  await h.save();
+  const access = fault.refused?.status === 403;
+  assert.deepEqual(shown(h), access ? ['recheck-access', 'sign-in-again', 'reload'] : ['check-save', 'reload']);
+  before(h);
+  await (access ? h.recheck() : h.check());
+  assert.equal(h.node('message').textContent, i18n.t(notice));
+  assert.equal(h.node('message').dataset.tone, settled ? 'info' : 'error');
+  assert.equal(h.node('save').disabled, !settled);
+  if (settled) {
+    assert.equal(h.node('state').textContent, notice === 'Message.SaveConfirmed' ? 'Saved' : 'Modified');
+    assert.deepEqual(shown(h), []);
+  }
+});
+
+// The page retains a draft in this tab while it holds work a reload would lose, and only then.
+const DRAFT_KEY = `cedar.designer.draft:${SCOPE}`;
+test('a draft is retained while the designer holds changes, and removed once it holds none', async t => {
+  t.after(() => sessionStorage.clear());
+  const h = await host(false, ['en-US'], true, null, false, { retained: true });
+  assert.equal(sessionStorage.getItem(DRAFT_KEY), null);
+  h.designer.currentArtifact = { ...OPENED, 'schema:name': 'Study, edited' };
+  h.designer.isDirty = true; h.change();
+  assert.equal(JSON.parse(sessionStorage.getItem(DRAFT_KEY)).draft.state, JSON.stringify(h.designer.currentArtifact));
+  assert.equal(h.node('draft-storage-error').hidden, true);
+  h.designer.isDirty = false; h.change();
+  assert.equal(sessionStorage.getItem(DRAFT_KEY), null);
+});
+test('a draft the browser refuses to keep is reported until it can be kept', async t => {
+  t.after(() => sessionStorage.clear());
+  const h = await host(false, ['en-US'], true, null, false, { retained: true });
+  // Storage takes an assigned property as an item, so the refusal replaces the method its prototype holds.
+  const refusal = t.mock.method(Storage.prototype, 'setItem', () => { throw new Error('Quota exceeded'); });
+  h.designer.isDirty = true; h.change();
+  assert.equal(h.node('draft-storage-error').hidden, false);
+  refusal.mock.restore();
+  h.change();
+  assert.equal(h.node('draft-storage-error').hidden, true);
+  assert.notEqual(sessionStorage.getItem(DRAFT_KEY), null);
+});
+test('Reload asks before discarding changes and then removes the draft, and Back without changes removes it too', async t => {
+  t.after(() => sessionStorage.clear());
+  const h = await host(false, ['en-US'], true, null, false, { retained: true });
+  h.designer.isDirty = true; h.change();
+  h.window.answer = false;
+  h.reload();
+  assert.deepEqual([h.window.confirmations.length, h.navigations.length], [1, 0]);
+  assert.notEqual(sessionStorage.getItem(DRAFT_KEY), null);
+  h.window.answer = true;
+  h.reload();
+  assert.deepEqual(h.navigations, [{ reload: true }]);
+  assert.equal(sessionStorage.getItem(DRAFT_KEY), null);
+  const clean = await host(false, ['en-US'], true, null, false, { retained: true });
+  sessionStorage.setItem(DRAFT_KEY, 'left by an earlier page');
+  clean.back();
+  assert.equal(clean.navigations.length, 1);
+  assert.equal(sessionStorage.getItem(DRAFT_KEY), null);
+});
+test('Back and Reload do nothing while a save is in progress, and Reload nothing while a create is unsettled', async t => {
+  t.after(() => sessionStorage.clear());
+  const h = await host(true, ['en-US'], true, null, false, { retained: true });
+  const saving = h.save();
+  h.back(); h.reload();
+  assert.deepEqual(h.navigations, []);
+  h.resolveSave({ data: { '@id': 'template-id' }, etag: '"2"' });
+  await saving;
+  minting(t);
+  const create = await host(true, ['en-US'], false, null, true);
+  create.designer.currentArtifact = { 'schema:name': 'Study' };
+  create.faults.push({ refused: new core.BackendError(0) });
+  await create.save();
+  create.reload();
+  assert.deepEqual(create.navigations, []);
+});
+// A save the server answers without saying what it stored may or may not have been stored, so it is checked.
+for (const existing of [false, true]) test(`a ${existing ? 'update' : 'create'} answered without an identity is checked, not taken for saved`, async () => {
+  const h = await host(true, ['en-US'], existing);
+  const saving = h.save();
+  h.sendWrite(existing ? { createsIdentity: false, operation: 'update', identity: null, body: { '@id': 'template-id', 'schema:name': 'Study' } }
+    : { createsIdentity: true, operation: 'create', identity: MINTED, body: { '@id': MINTED, 'schema:name': 'Study' } });
+  h.resolveSave({ data: {}, etag: '"2"' });
+  await saving;
+  assert.equal(h.node('message').textContent, i18n.t('Error.SaveUnconfirmed'));
+  assert.equal(h.node('save').disabled, true);
+  // A create whose outcome is unknown cannot be reloaded away, since a reload could lose the only record of it.
+  assert.deepEqual(shown(h), existing ? ['check-save', 'reload'] : ['check-save']);
+  assert.equal(h.location.pathname, existing ? '/templates/edit/template-id' : '/templates/create');
+});
+test('an update confirmed without an ETag asks for its save to be checked', async () => {
+  const h = await host(true, ['en-US'], true);
+  const saving = h.save();
+  h.sendWrite({ createsIdentity: false, operation: 'update', identity: null, body: { '@id': 'template-id', 'schema:name': 'Study' } });
+  h.resolveSave({ data: { '@id': 'template-id' }, etag: null });
+  await saving;
+  assert.equal(h.node('message').textContent, i18n.t('Error.SavedVerificationUnavailable'));
+  assert.equal(h.node('message').dataset.tone, 'error');
+  assert.deepEqual(shown(h), ['check-save', 'reload']);
+});
+test('an update confirmed after further edits says those edits remain unsaved', async () => {
+  const h = await host(true, ['en-US'], true);
+  const saving = h.save();
+  h.designer.currentArtifact = { 'schema:name': 'Edited while saving' };
+  h.resolveSave({ data: { '@id': 'template-id' }, etag: '"2"' });
+  await saving;
+  assert.equal(h.node('message').textContent, i18n.t('Message.SavedWithChanges'));
+  assert.equal(h.node('message').dataset.tone, 'info');
+  assert.equal(h.node('state').textContent, 'Modified');
+});
+test('a create whose check finds it stored where the person may no longer edit it says so and stays blocked', async t => {
+  minting(t);
+  const h = await host(true, ['en-US'], false, null, true);
+  h.designer.currentArtifact = { 'schema:name': 'Study' };
+  h.faults.push({ committed: new core.BackendError(0) });
+  await h.save();
+  h.access.writable = false;
+  await h.check();
+  assert.equal(h.node('message').textContent, i18n.t('Error.RecoveryReadOnly'));
+  assert.equal(h.node('message').dataset.tone, 'error');
+  assert.deepEqual(shown(h), ['check-save']);
+  assert.equal(h.node('save').disabled, true);
 });

@@ -71,7 +71,7 @@ const controls = {
   'Workspace return': ['template edit', page => page.getByRole('button', {name: 'Workspace', exact: true})],
   Save: [modified, page => page.getByRole('button', {name: 'Save', exact: true})],
   'notice action': [readOnly, page => page.getByRole('button', {name: 'Recheck access', exact: true})],
-  'draft action': [draftOffer, page => page.getByRole('button', {name: 'Restore draft', exact: true})],
+  'draft action': [draftOffer, page => page.getByRole('button', {name: 'Restore changes', exact: true})],
   'findings summary': [findingsOpen, page => page.locator('#server-issues summary')],
   'dialog action': [versionDialog, page => page.getByRole('button', {name: 'Create new draft', exact: true})],
 };

@@ -180,7 +180,7 @@ draft identity it asks for in `draft_id`. The journal keeps that identity and th
 submitted definition, and for a new version also the source template and the ETag
 it was opened with. Every attempt reuses the identity until its outcome is settled.
 When an answer is lost, Save stays blocked through reload and sign-in, and Discard
-is refused. Check save status then reads the identity. If the artifact is stored,
+is refused. Check whether it saved then reads the identity. If the artifact is stored,
 it opens at its edit address and later edits remain as unsaved changes. If it is
 absent, Save sends the write again under the same identity. Any other answer leaves
 Save blocked, and the check may be repeated. A create whose identity the server

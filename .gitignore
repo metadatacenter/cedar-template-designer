@@ -9,3 +9,6 @@ app/components/
 app/host/
 browser/test-results/
 browser/playwright-report/
+
+# Structured reports survive browser artifact cleanup
+test-reports/

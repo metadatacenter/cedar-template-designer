@@ -103,7 +103,10 @@ for(const operation of ['create','version'])test(`a ${operation} identity is ref
   const coordinator=readDraft(raw(),store.scope).coordinator;
   for(const change of [{uncertainCreation:false},{creation:{...coordinator.creation,submitted:null}},{creation:{...coordinator.creation,projection:[]}},
     ...(operation==='version'?[{creation:{...coordinator.creation,etag:'"other"'}},{creation:{...coordinator.creation,submitted:{...coordinator.creation.submitted,'@id':MINTED}}}]
-      :[{creation:{...coordinator.creation,submitted:{...coordinator.creation.submitted,'@id':SOURCE}}}])])
+      :[{creation:{...coordinator.creation,submitted:{...coordinator.creation.submitted,'@id':SOURCE}}},{creation:{...coordinator.creation,source:SOURCE}},
+        {creation:{...coordinator.creation,etag:'"opened"'}},{stored:{'@id':SOURCE}}]),
+    {identity:operation==='create'?SOURCE:MINTED.replace(/c6$/,'c7')},
+    ...(operation==='version'?[{creation:{...coordinator.creation,source:1}},{stored:{...coordinator.stored,'@id':MINTED}},{creation:{...coordinator.creation,etag:1}}]:[])])
     assert.throws(()=>new DesignerCoordinator(acceptPayload).restoreRecovery({...coordinator,...change}));
 });
 test('a journal written before identities were sent keeps its guard and cannot be checked',()=>{
@@ -129,4 +132,159 @@ test('Discard is refused until a create or new version is settled, and allowed o
   assert.equal(restored.identity(()=>assert.fail('a second identity was minted')),MINTED);
   // Until its answer arrives, a write journaled before dispatch is unsettled too.
   assert.equal(discardable(journaled('version',{lose:false}).store.read()),false);
+});
+
+// A retained journal is read back after a reload, so every part of it is checked before the page adopts any.
+const RELEASE={'@id':'https://repo.test/template-elements/release','schema:name':'Release','bibo:status':'bibo:published'};
+/** A journal holding every optional part: a refused access to recheck, a server finding, a superseded shape and an assessed release. */
+function everyPart(){
+  const state=new DesignerCoordinator(acceptPayload),document={...opened,properties:{Part:{...RELEASE}}};
+  state.loaded({artifact:opened,etag:'"1"',writable:true,superseded:[{location:'/properties/Old',code:'legacy'}]});
+  state.rememberReplacement(RELEASE,document);
+  const attempt=state.beginSave({...designer,currentArtifact:structuredClone(document)});
+  state.failed(new BackendError(403,{validationReport:{errors:[{location:'/schema:name',message:'Refused'}]}}),attempt);state.finish(attempt);
+  return JSON.parse(JSON.stringify(state.captureRecovery()));
+}
+test('a journal holding every part restores, and a malformed part is refused before the page adopts anything',()=>{
+  const journal=everyPart();
+  assert.deepEqual([journal.pending.purpose,journal.server.issues.length,journal.superseded.length,journal.replacements.length],['access',1,1,1]);
+  const restored=fresh();restored.restoreRecovery(journal);assert.equal(restored.canRecheckAccess,true);
+  const issue=journal.server.issues[0],entry=journal.replacements[0];
+  for(const [label,change] of [
+    ['a journal that is not an object',()=>null],['a list',()=>[]],
+    ['committed that is not a boolean',j=>({...j,committed:'yes'})],['reloadRequired that is not a boolean',j=>({...j,reloadRequired:1})],
+    ['uncertainCreation that is not a boolean',j=>({...j,uncertainCreation:'no'})],
+    ['a stored artifact that is a list',j=>({...j,stored:[]})],['a projection that is text',j=>({...j,projection:'text'})],['an ETag that is a number',j=>({...j,etag:1})],
+    ['a pending update opened on a list',j=>({...j,pending:{...j.pending,opened:[]}})],['a pending update that submitted nothing',j=>({...j,pending:{...j.pending,submitted:null}})],
+    ['a pending update without its projection',j=>({...j,pending:{...j.pending,projection:[]}})],['a pending update without an ETag',j=>({...j,pending:{...j.pending,etag:1}})],
+    ['a pending update of another purpose',j=>({...j,pending:{...j.pending,purpose:'publish'}})],
+    ['superseded shapes that are not a list',j=>({...j,superseded:{}})],['a superseded shape at a relative location',j=>({...j,superseded:[{location:'properties/Old',code:'legacy'}]})],
+    ['replacements that are not a list',j=>({...j,replacements:{}})],['a replacement without its release',j=>({...j,replacements:[{...entry,artifact:null}]})],
+    ['a replacement without its projection',j=>({...j,replacements:[{...entry,projection:'text'}]})],
+    ['a replacement whose identity is not text',j=>({...j,replacements:[{artifact:{...entry.artifact,'@id':1},projection:{...entry.projection,'@id':1}}]})],
+    ['a replacement projected from another release',j=>({...j,replacements:[{...entry,projection:{...entry.projection,'@id':'https://repo.test/template-elements/other'}}]})],
+    ['a replacement that is not a release',j=>({...j,replacements:[{...entry,artifact:{...entry.artifact,'bibo:status':'bibo:draft'}}]})],
+    ['server findings without their key',j=>({...j,server:{...j.server,key:1}})],['server findings with a payload key that is not text',j=>({...j,server:{...j.server,payloadKey:1}})],
+    ['server findings that are not a list',j=>({...j,server:{...j.server,issues:null}})],['a server finding that is not an object',j=>({...j,server:{...j.server,issues:[null]}})],
+    ['a server finding without a message',j=>({...j,server:{...j.server,issues:[{...issue,message:1}]}})],
+    ['a server finding without a location',j=>({...j,server:{...j.server,issues:[{...issue,location:null}]}})],
+    ['a server finding of another severity',j=>({...j,server:{...j.server,issues:[{...issue,severity:'info'}]}})],
+    ['a server finding from another source',j=>({...j,server:{...j.server,issues:[{...issue,source:'payload'}]}})],
+    ['an identity that is not text',j=>({...j,identity:1})],
+  ]){
+    const state=fresh();
+    assert.throws(()=>state.restoreRecovery(change(structuredClone(journal))),Error,label);
+    assert.equal(state.etag,'"1"',label);assert.equal(state.reloadRequired,false,label);assert.equal(state.canRecheckAccess,false,label);
+    assert.equal(state.report(designer).canSave,true,label);
+  }
+});
+test('a journal written before superseded shapes, replacements, identities and payload keys restores and can be retained again',()=>{
+  const legacy=everyPart();
+  for(const key of ['superseded','replacements','identity','creation'])delete legacy[key];
+  delete legacy.server.payloadKey;
+  const restored=fresh();restored.restoreRecovery(legacy);
+  // The finding stays bound to the document it was reported for.
+  const submitted={...designer,currentArtifact:{...opened,properties:{Part:{...RELEASE}}}};
+  assert.equal(restored.canRecheckAccess,true);assert.equal(restored.report(submitted).server[0].message,'Refused');
+  // What the page captures after restoring it is a journal the next reload restores too.
+  const again=fresh();again.restoreRecovery(JSON.parse(JSON.stringify(restored.captureRecovery())));
+  assert.equal(again.canRecheckAccess,true);
+  const check=again.beginCheck();assert.equal(again.checked(check,{data:opened,etag:'"1"'},true),'unchanged');again.finishCheck(check);
+  assert.equal(again.report(designer).canSave,true);
+});
+// A refused update leaves nothing pending, but its journal still asks for a reload. Restored over the
+// revision it was written from, the page can lift that block with Recheck access rather than a reload.
+test('a journal asking for a reload with nothing pending restores with Recheck access, which survives being retained again',()=>{
+  const state=fresh(),attempt=state.beginSave(designer);
+  state.failed(new BackendError(412),attempt);state.finish(attempt);
+  const journal=JSON.parse(JSON.stringify(state.captureRecovery()));
+  assert.deepEqual([journal.reloadRequired,journal.pending],[true,undefined]);
+  const restored=fresh();restored.restoreRecovery(journal);
+  assert.equal(restored.canRecheckAccess,true);assert.equal(restored.canCheckSave,false);assert.equal(restored.report(designer).canSave,false);
+  const again=fresh();again.restoreRecovery(JSON.parse(JSON.stringify(restored.captureRecovery())));
+  assert.equal(again.canRecheckAccess,true);
+  const check=again.beginCheck();assert.equal(again.checked(check,{data:opened,etag:'"1"'},true),'unchanged');again.finishCheck(check);
+  assert.equal(again.report(designer).canSave,true);
+});
+// Sign in again, after a create refused for the session, reloads the page, and the restored draft may then be saved.
+test('a journal of a create refused for the session restores with Save allowed',()=>{
+  const state=new DesignerCoordinator(acceptPayload),component={...designer,currentArtifact:{'schema:name':'New'}};
+  state.loaded({writable:true});
+  const attempt=state.beginSave(component);state.failed(new BackendError(401),attempt);state.finish(attempt);
+  assert.equal(state.reloadRequired,true);
+  const restored=new DesignerCoordinator(acceptPayload);restored.loaded({writable:true});
+  restored.restoreRecovery(JSON.parse(JSON.stringify(state.captureRecovery())));
+  assert.equal(restored.reloadRequired,false);assert.equal(restored.report(component).canSave,true);
+});
+test('a journal restored over a different opening keeps saving blocked',()=>{
+  const journal=JSON.parse(JSON.stringify(fresh().captureRecovery()));
+  // The same revision label holding other content is a different opening.
+  const renamed=new DesignerCoordinator(acceptPayload);renamed.loaded({artifact:{...opened,'schema:name':'Renamed elsewhere'},etag:'"1"',writable:true});
+  renamed.restoreRecovery(journal);assert.equal(renamed.reloadRequired,true);assert.equal(renamed.report(designer).canSave,false);
+  // A create's journal restored over an artifact that has been opened is too.
+  const create=new DesignerCoordinator(acceptPayload);create.loaded({writable:true});
+  const existing=fresh();existing.restoreRecovery(JSON.parse(JSON.stringify(create.captureRecovery())));
+  assert.equal(existing.reloadRequired,true);assert.equal(existing.report(designer).canSave,false);
+});
+test('a journal restored after the opening read failed leaves the page ready, not failed',()=>{
+  const journal=JSON.parse(JSON.stringify(fresh().captureRecovery()));
+  const state=new DesignerCoordinator(acceptPayload);state.failLoad();assert.equal(state.loadFailed,true);
+  state.restoreRecovery(journal);
+  assert.equal(state.loadFailed,false);assert.equal(state.ready,true);assert.equal(state.report(designer).phase,'reload');
+});
+// A server may answer without an ETag. The page then holds none, and must still be able to restore what it retains.
+test('a journal retained while the page holds no ETag restores with saving blocked',()=>{
+  const state=fresh(),attempt=state.beginSave(designer);
+  attempt.write={createsIdentity:false,body:attempt.artifact};
+  state.committed(attempt,null);
+  assert.equal(state.canCheckSave,true);
+  const acknowledgement=JSON.parse(JSON.stringify(state.captureRecovery()));
+  assert.equal(acknowledgement.pending.purpose,'acknowledgement');
+  const restored=new DesignerCoordinator(acceptPayload);restored.loaded({artifact:attempt.artifact,etag:'"2"',writable:true});
+  restored.restoreRecovery(acknowledgement);
+  assert.equal(restored.canCheckSave,true);assert.equal(restored.report(designer).canSave,false);
+  const opening=new DesignerCoordinator(acceptPayload);opening.loaded({artifact:opened,etag:null,writable:true});opening.reloadRequired=true;
+  const reopened=new DesignerCoordinator(acceptPayload);reopened.loaded({artifact:opened,etag:null,writable:true});
+  reopened.restoreRecovery(JSON.parse(JSON.stringify(opening.captureRecovery())));
+  assert.equal(reopened.reloadRequired,true);assert.equal(reopened.canRecheckAccess,false);assert.equal(reopened.report(designer).canSave,false);
+});
+
+// readDraft refuses a draft that is not one this host wrote for this scope, before anything is restored from it.
+test('readDraft refuses a draft of another format, or one whose content belongs to another route',()=>{
+  const scope=draftScope('api','u',{collection:'templates',id:'item'},'home');
+  const createScope=draftScope('api','u',{collection:'templates',id:''},'home');
+  const state=fresh(),attempt=state.beginSave(designer);
+  state.failed(new BackendError(403),attempt);state.finish(attempt);
+  const value={format:'cedar-host-draft',version:1,scope,draft:{format:'cedar-designer-draft',version:1,state:'{}'},coordinator:JSON.parse(JSON.stringify(state.captureRecovery()))};
+  assert.deepEqual(readDraft(JSON.stringify(value),scope),value);
+  const fresher={...value,scope:createScope,coordinator:JSON.parse(JSON.stringify(new DesignerCoordinator(acceptPayload).captureRecovery()))};
+  assert.deepEqual(readDraft(JSON.stringify(fresher),createScope),fresher);
+  const pending=value.coordinator.pending;
+  for(const [label,altered,within] of [
+    ['another host format',{...value,format:'cedar-designer-draft'}],['another host version',{...value,version:2}],
+    ['another designer format',{...value,draft:{...value.draft,format:'cedar-host-draft'}}],['another designer version',{...value,draft:{...value.draft,version:2}}],
+    ['designer state that is not text',{...value,draft:{...value.draft,state:{}}}],
+    ['a stored artifact without an identity',{...value,coordinator:{...value.coordinator,stored:{'schema:name':'Opened'}}}],
+    ['a pending update opened on another artifact',{...value,coordinator:{...value.coordinator,pending:{...pending,opened:{...pending.opened,'@id':'other'}}}}],
+    ['a pending update submitted for another artifact',{...value,coordinator:{...value.coordinator,pending:{...pending,submitted:{...pending.submitted,'@id':'other'}}}}],
+    ['a create holding a stored artifact',{...fresher,coordinator:{...fresher.coordinator,stored:opened}},createScope],
+  ])assert.throws(()=>readDraft(JSON.stringify(altered),within??scope),Error,label);
+});
+test('readDraft refuses a new version journaled anywhere but an opened template',()=>{
+  const id='6a3d1f0e-2b4c-4d5e-8f60-718293a4b5c6',identity=`https://repo.test/template-elements/${id}`,source=`https://repo.test/template-elements/${UUID}`;
+  const scope=draftScope('api','u',{collection:'template-elements',id:UUID},'home');
+  const value=operation=>({format:'cedar-host-draft',version:1,scope,draft:{format:'cedar-designer-draft',version:1,state:'{}'},
+    coordinator:{stored:{'@id':source},identity,creation:{operation,id:identity,source}}});
+  // An element is created under an identity of its own collection, and is never versioned.
+  assert.throws(()=>readDraft(JSON.stringify(value('version')),scope));
+  assert.throws(()=>readDraft(JSON.stringify(value('publish')),scope));
+  // A template's journal names only a create or a new version.
+  const template=`https://repo.test/templates/${UUID}`,minted=`https://repo.test/templates/${id}`,templates=draftScope('api','u',{collection:'templates',id:UUID},'home');
+  assert.throws(()=>readDraft(JSON.stringify({...value('publish'),scope:templates,coordinator:{stored:{'@id':template},identity:minted,creation:{operation:'publish',id:minted,source:template}}}),templates));
+});
+test('a draft store keeps its draft under the scope it was made for, in the storage it was given',()=>{
+  const scope=draftScope('api','u',{collection:'templates',id:'item'},'home'),storage=memory(),store=new DesignerDraftStore(scope,storage);
+  assert.equal(store.key,`cedar.designer.draft:${scope}`);assert.equal(store.backend,storage);
+  const value={format:'cedar-host-draft',version:1,scope,draft:{format:'cedar-designer-draft',version:1,state:'{}'},coordinator:fresh().captureRecovery()};
+  store.write(value);assert.deepEqual(JSON.parse(storage.getItem(`cedar.designer.draft:${scope}`)),JSON.parse(JSON.stringify(value)));
 });

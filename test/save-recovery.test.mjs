@@ -2,7 +2,7 @@ import {acceptPayload} from './helpers/validation.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DesignerCoordinator} from '../app/scripts/host-state.mjs';
-import {updateOutcome, sameRevision} from '../app/scripts/save-recovery.mjs';
+import {updateOutcome, sameRevision, sameWritten, authoredKey, creationOutcome} from '../app/scripts/save-recovery.mjs';
 const opened = {'@id':'urn:item','schema:name':'Opened','pav:lastUpdatedOn':'old',
   properties:{Term:{'@id':'urn:field',_valueConstraints:{classes:[{uri:'urn:term'}]}}}};
 const submitted = {...opened, 'schema:name':'Submitted'};
@@ -78,4 +78,54 @@ test('failed reads can be repeated, while creates never offer an update status c
   check=state.beginCheck();assert.equal(state.checked(check,latest(),true),'saved');state.finishCheck(check);
   assert.equal(state.dirty(designer),false);
   assert.equal(setup(true).state.beginCheck(),null);
+});
+// A revision is compared by its label. A missing label never matches, not even another missing one,
+// and a label is a revision only when it is a whole quoted number with the server's own suffixes.
+test('a missing or malformed revision label never reads as the same revision',()=>{
+  for(const [expected,actual] of [[null,null],[undefined,undefined],['',''],[null,'"10"'],['"10"',null],['"10"','"10"x'],['x"10"','"10"']])
+    assert.equal(sameRevision(expected,actual),false,`${expected} ${actual}`);
+  assert.equal(sameRevision('"10"','"10--gzip"'),true);
+});
+test('the authored content of a document ignores only its root update provenance',()=>{
+  assert.equal(authoredKey({...opened,'oslc:modifiedBy':'urn:other','pav:lastUpdatedOn':'new'}),authoredKey(opened));
+  for(const value of [null,'text',[opened]])assert.equal(authoredKey(value),null);
+  // An unchanged revision whose update provenance alone was restamped is still the revision that was opened.
+  assert.equal(updateOutcome(pending,{data:{...structuredClone(opened),'oslc:modifiedBy':'urn:other'},etag:'"10"'}),'unchanged');
+});
+test('what a write stored is compared at every depth, including inside lists',()=>{
+  for(const [stored,submitted] of [[null,null],['text','text'],[{},null],[null,{}]])assert.equal(sameWritten(stored,submitted),false);
+  const sent={...structuredClone(submitted),notes:[{'@id':'urn:note','schema:name':'Note','pav:lastUpdatedOn':'then'}]};
+  const written={...structuredClone(sent),notes:[{'@id':'urn:note','schema:name':'Note','pav:lastUpdatedOn':'now','pav:createdOn':'new','pav:createdBy':'urn:user'}]};
+  assert.equal(sameWritten(written,sent),true);
+  written.notes[0]['schema:name']='Other';
+  assert.equal(sameWritten(written,sent),false);
+  // A child whose stored identifier is not absolute was not given one by the server, so a different one is a different child.
+  const temporary={...structuredClone(submitted),properties:{Term:{...submitted.properties.Term,'@id':'tmp-2'}}};
+  assert.equal(sameWritten({...structuredClone(submitted),properties:{Term:{...submitted.properties.Term,'@id':'tmp-1'}}},temporary),false);
+});
+test('a lost create is settled by what its identity holds, an annotation other than a DOI included',()=>{
+  const id='https://repo.test/templates/6a3d1f0e-2b4c-4d5e-8f60-718293a4b5c6';
+  const sent={'@id':id,'schema:name':'Created',_annotations:{'urn:note':{'@value':'Kept'}}};
+  const creation={operation:'create',id,submitted:sent};
+  assert.equal(creationOutcome(creation,{data:{...sent,'pav:createdOn':'now'},etag:'"1"'}),'committed');
+  // A stored artifact without an identity, or one under another identity, settles nothing.
+  assert.equal(creationOutcome(creation,{data:{...sent,'@id':undefined},etag:'"1"'}),'unresolved');
+  // A new version whose identity is absent, and whose source was not read, settles nothing either.
+  assert.equal(creationOutcome({operation:'version',id,submitted:sent,source:'https://repo.test/templates/source',opened:sent},null,undefined),'unresolved');
+});
+test('a recheck of refused access never takes another revision for the save, even one holding the submitted content',()=>{
+  const state=new DesignerCoordinator(acceptPayload);
+  const designer={currentArtifact:structuredClone(submitted),validationReport:{canSave:true,issues:[]},validate(){return this.validationReport;}};
+  state.loaded({artifact:opened,etag:pending.etag,writable:true});
+  const attempt=state.beginSave(designer);state.failed({status:403},attempt);state.finish(attempt);
+  assert.equal(state.canRecheckAccess,true);
+  const check=state.beginCheck();
+  assert.equal(state.checked(check,latest(),true),'changed');state.finishCheck(check);
+  assert.equal(state.etag,pending.etag);assert.equal(state.report(designer).canSave,false);
+});
+test('a status check begun before a journal was restored settles nothing',()=>{
+  const{state}=setup(),check=state.beginCheck(),journal=JSON.parse(JSON.stringify(state.captureRecovery()));
+  state.restoreRecovery(journal);
+  assert.equal(state.checked(check,latest(),true),'obsolete');
+  assert.equal(state.etag,pending.etag);assert.equal(state.canCheckSave,true);
 });

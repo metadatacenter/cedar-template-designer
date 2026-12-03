@@ -29,16 +29,16 @@
   </header>
   <div id="notices">
     <p id="message" class="cedar-notice" role="status" data-i18n="Page.Loading">Loading designer…</p>
-    <button id="check-save" type="button" class="cedar-secondary-action" hidden data-i18n="Header.CheckSave">Check save status</button>
+    <button id="check-save" type="button" class="cedar-secondary-action" hidden data-i18n="Header.CheckSave">Check whether it saved</button>
     <button id="recheck-access" type="button" class="cedar-secondary-action" hidden data-i18n="Header.RecheckAccess">Recheck access</button>
     <button id="sign-in-again" type="button" class="cedar-secondary-action" hidden data-i18n="Draft.SignInAgain">Sign in again</button>
     <button id="reload" type="button" class="cedar-secondary-action" hidden data-i18n="Header.Reload">Reload designer</button>
-    <p id="draft-storage-error" class="cedar-notice" role="alert" hidden data-i18n="Draft.StorageError">This browser could not retain the draft. Keep this page open to avoid losing your changes.</p>
+    <p id="draft-storage-error" class="cedar-notice" role="alert" hidden data-i18n="Draft.StorageError">This browser could not keep your unsaved changes. Keep this page open to avoid losing them.</p>
     <div id="draft-offer" class="cedar-notice" hidden>
-      <p data-i18n="Draft.Offer">Unfinished work from this tab is available. Restore it or discard it before editing or saving.</p>
+      <p id="draft-offer-text" data-i18n="Draft.Offer">This tab has unsaved changes from before it was reloaded. Restore them to continue, or discard them to work on the stored version.</p>
       <div class="draft-actions">
-      <button class="cedar-secondary-action" id="restore-draft" type="button" data-i18n="Draft.Restore">Restore draft</button>
-      <button class="cedar-secondary-action" id="discard-draft" type="button" data-i18n="Draft.Discard">Discard retained draft</button>
+      <button class="cedar-secondary-action" id="restore-draft" type="button" data-i18n="Draft.Restore">Restore changes</button>
+      <button class="cedar-secondary-action" id="discard-draft" type="button" data-i18n="Draft.Discard">Discard changes</button>
       </div>
     </div>
     <details id="server-issues" class="cedar-notice" hidden>
