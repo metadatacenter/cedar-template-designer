@@ -50,6 +50,14 @@ Existing registry packages without integration modules, or explicit local bundle
 the standalone staging path. Neither CEE nor CED changes its default package entry or standalone
 embedding API. A runtime upgrade must rebuild the coordinated cohort together.
 
+If staging reports that a component requires the model runtime it was built with, inspect all
+three component pins as well as the host's model pin. Updating only the host model can leave an
+older CEE package with a different model content digest. For local development, rebuild through
+the reactor. For registry installs, select coordinated component packages; a public CEE release
+is propagated with the inventory helper in the
+[npm release runbook](../cedar-development/ops/NPMJS-RELEASE-RUNBOOK.md#propagate-a-stable-cee-release).
+Do not remove the digest check: equal version labels alone do not establish equal model code.
+
 `npm run check:size` measures the manifest's actual deliveries once, the host scripts and imported
 styles, and the deferred schema-validator fallback. Staging and native startup enforce separate raw
 and gzip limits for shared and standalone delivery. `app/components/page-size.json` records the files
