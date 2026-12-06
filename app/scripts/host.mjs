@@ -496,15 +496,9 @@ try {
     designer.inert = true;
     ui.editor.hidden = true;
     ui.editor.append(designer);
-    if (typeof designer.loadArtifact !== 'function') throw new Error(t('Error.OutdatedBundle'));
-    // A designer built before it offered its validator leaves the host to import its own staged copy.
-    if (typeof designer.validateArtifact === 'function') validateArtifact = artifact => designer.validateArtifact(artifact);
-    else {
-      // This compatibility fallback is a separately staged asset, not part of the eager host bundle.
-      const validatorUrl = `../components/cedar-schema-validation.mjs?v=${version}`;
-      const { SchemaArtifactValidator } = await import(validatorUrl);
-      validateArtifact = artifact => SchemaArtifactValidator.validate(artifact);
-    }
+    if (typeof designer.loadArtifact !== 'function' || typeof designer.validateArtifact !== 'function')
+      throw new Error(t('Error.OutdatedBundle'));
+    validateArtifact = artifact => designer.validateArtifact(artifact);
     for (const event of ['artifactChange', 'validationChange', 'dirtyChange']) designer.addEventListener(event, update);
     if (route.id) {
       const [loaded, report] = await openingArtifact;
