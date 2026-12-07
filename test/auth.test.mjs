@@ -50,6 +50,7 @@ test("auth URL trims the slash and silent SSO stays on the host origin", async (
     calls.init.silentCheckSsoRedirectUri,
     "https://workspace.example/silent-check-sso.html",
   );
+  assert.equal(calls.init.pkceMethod, "S256");
 });
 test("refresh failure reaches the host instead of silently continuing", async () => {
   const { handler, keycloak } = setup();
