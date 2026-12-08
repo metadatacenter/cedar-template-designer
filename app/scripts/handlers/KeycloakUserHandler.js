@@ -3,7 +3,15 @@ function getCedarAuthUrl() {
   if (configuredUrl) {
     return configuredUrl.replace(/\/$/, '');
   }
-  return window.location.origin.replace('/cedar.', '/auth.');
+  // Each CEDAR application has a host of its own beside the sign-in host, such as
+  // workspace.metadatacenter.org beside auth.metadatacenter.org.
+  var location = window.location;
+  var labels = location.hostname.split('.');
+  if (labels.length < 3 || /^[0-9.]+$/.test(location.hostname)) {
+    return location.origin;
+  }
+  labels[0] = 'auth';
+  return location.protocol + '//' + labels.join('.') + (location.port ? ':' + location.port : '');
 }
 
 function KeycloakUserHandler() {
