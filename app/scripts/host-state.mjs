@@ -268,7 +268,7 @@ export class DesignerCoordinator {
     // A refusal because the identity is already held shows only that some write under it was stored, and a
     // lost answer may hide which. Reading the identity settles it. It is never taken for success or failure.
     const occupied = Boolean(write?.createsIdentity && write.identity && (write.operation === 'create'
-      ? [412, 428].includes(error.status) : error.status === 412 && error.data?.errorKey === 'nodeAlreadyPresent'));
+      ? [412, 428].includes(error.status) : error.status === 409 && error.data?.errorKey === 'nodeAlreadyPresent'));
     const unconfirmed = occupied || Boolean(write && (error.status == null || error.status === 0 ||
       (error.status >= 200 && error.status < 300) || error.status === 408 || error.status >= 500));
     const ownerOnly = ownerOnlyRefusal(error);

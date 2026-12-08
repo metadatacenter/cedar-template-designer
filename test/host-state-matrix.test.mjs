@@ -445,12 +445,12 @@ for (const [status, unconfirmed] of [[199, false], [200, true], [204, true], [29
     assert.equal(state.failed({status}, attempt), unconfirmed);
     assert.equal(state.canCheckSave, unconfirmed);
   });
-test('only a 412 naming the identity as present refuses a new version as occupied', () => {
+test('only a 409 naming the identity as present refuses a new version as occupied', () => {
   const state = new DesignerCoordinator(acceptPayload), designer = {currentArtifact: {...OPENED, 'schema:name': 'Submitted'}, validationReport: {canSave: true, issues: []}, validate() {return this.validationReport;}};
   state.loaded({artifact: OPENED, etag: '"opened"', writable: true});
   const attempt = state.beginSave(designer);
   attempt.write = {createsIdentity: true, operation: 'version', identity: 'https://repo.test/templates/draft', body: attempt.artifact};
-  assert.equal(state.failed(new BackendError(409, {errorKey: 'nodeAlreadyPresent'}), attempt), false);
+  assert.equal(state.failed(new BackendError(412, {errorKey: 'nodeAlreadyPresent'}), attempt), false);
   assert.equal(state.uncertainCreation, false); assert.equal(state.canCheckSave, false);
 });
 test('server findings keep each row with a message, with its location or none, shown in the summary', () => {
@@ -569,7 +569,7 @@ test('a new version refused as occupied is journaled as the version it was, and 
   state.loaded({artifact: OPENED, etag: '"opened"', writable: true});
   const attempt = state.beginSave(designer), id = state.identity(() => mintIdentity('templates'));
   attempt.write = {createsIdentity: true, operation: 'version', identity: id, body: {...attempt.artifact, '@id': SOURCE}};
-  assert.equal(state.failed(new BackendError(412, {errorKey: 'nodeAlreadyPresent'}), attempt), true); state.finish(attempt);
+  assert.equal(state.failed(new BackendError(409, {errorKey: 'nodeAlreadyPresent'}), attempt), true); state.finish(attempt);
   const journal = JSON.parse(JSON.stringify(state.captureRecovery()));
   assert.equal(journal.creation.occupied, undefined);
   const restored = new DesignerCoordinator(acceptPayload); restored.loaded({artifact: OPENED, etag: '"opened"', writable: true});
