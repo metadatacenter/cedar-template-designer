@@ -83,15 +83,15 @@ for (const operation of ['assessment', 'create', 'update', 'version'])
       }
     });
 
-// A new version's draft identity is refused as occupied only when the server says so. Any other 412
-// means the template changed since it was opened, which the author resolves by reopening it.
+// A new version's draft identity is refused as occupied only when the server answers 409 naming it.
+// Any other conflict or a 412 means the template changed since it was opened, resolved by reopening it.
 for (const errorKey of ['nodeAlreadyPresent', 'artifactHasMovedOn', undefined])
-  test(`version: 412 ${errorKey ?? 'without an error key'} is ${errorKey === 'nodeAlreadyPresent' ? '' : 'not '}taken as possibly stored`, async () => {
+  test(`version: 409 ${errorKey ?? 'without an error key'} is ${errorKey === 'nodeAlreadyPresent' ? '' : 'not '}taken as possibly stored`, async () => {
     const state = new DesignerCoordinator(acceptPayload);
     const designer = {currentArtifact: {'schema:name': 'Submitted'}, isDirty: true, validate: () => ({canSave: true, issues: []})};
     state.loaded({artifact: {'@id': 'https://repo.test/templates/item', 'schema:name': 'Opened'}, etag: '"opened"', writable: true});
     const attempt = state.beginSave(designer);
-    const error = new BackendError(412, errorKey ? {errorKey} : null);
+    const error = new BackendError(409, errorKey ? {errorKey} : null);
     await assert.rejects(saveArtifact({
       route: {kind: 'template', collection: 'templates', id: 'https://repo.test/templates/item'}, artifact: designer.currentArtifact,
       etag: state.etag, base: 'https://resource.test', confirmVersion: async () => true,

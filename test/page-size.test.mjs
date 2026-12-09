@@ -13,7 +13,7 @@ async function fixture(t) {
     const file = join(root, 'app', path);
     await mkdir(dirname(file), { recursive: true }); await writeFile(file, bytes);
   }
-  for (const name of ['host/host.mjs', 'host/host.css', 'scripts/keycloak/keycloak.min.js', 'scripts/handlers/KeycloakUserHandler.js', 'components/cedar-schema-validation.mjs']) await put(name, '// fixture');
+  for (const name of ['host/host.mjs', 'host/host.css', 'scripts/keycloak/keycloak.min.js', 'scripts/handlers/KeycloakUserHandler.js']) await put(name, '// fixture');
   const bytes = Buffer.from('// shared script');
   await put('components/cedar-editors.js', bytes);
   const manifest = Object.fromEntries(['cee', 'ced', 'cetp'].map(name => [name, { bundle: 'integration.mjs', delivery: { file: 'cedar-editors.js', sha256: sha256(bytes) } }]));
@@ -21,11 +21,11 @@ async function fixture(t) {
   await save();
   return { root, put, manifest, save };
 }
-test('a shared delivery is counted once and the fallback is deferred', async t => {
+test('a shared delivery is counted once with no separate fallback validator', async t => {
   const { root } = await fixture(t), report = await pageSize(root);
   assert.equal(report.mode, 'shared');
   assert.equal(report.files.filter(file => file.path.endsWith('/cedar-editors.js')).length, 1);
-  assert.equal(report.total.bytes - report.initial.bytes, 10);
+  assert.equal(report.total.bytes, report.initial.bytes);
 });
 test('new manifest deliveries cannot escape the page budget', async t => {
   const { root, put, manifest, save } = await fixture(t);

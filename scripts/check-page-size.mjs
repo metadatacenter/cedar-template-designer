@@ -1,4 +1,4 @@
-/** Budget the manifest-driven page, counting shared deliveries once and legacy fallback separately. */
+/** Budget the manifest-driven page, counting shared deliveries once. */
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { resolve, relative, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,12 +47,11 @@ export async function pageSize(root) {
         await add(`components/${assetName(asset)}`, 'deferred', metadata.sha256);
     }
   }
-  await add('components/cedar-schema-validation.mjs', 'deferred');
   const sum = phase => [...files.values()].filter(file => !phase || file.phase === phase)
     .reduce((total, file) => ({ bytes: total.bytes + file.bytes, gzip: total.gzip + file.gzip }), { bytes: 0, gzip: 0 });
   const report = { mode: shared ? 'shared' : 'standalone', initial: sum('initial'), total: sum(), files: [...files.values()] };
-  const limits = shared ? { initial: [4000000, 1000000], total: [4500000, 1150000] }
-    : { initial: [5200000, 1300000], total: [5700000, 1450000] };
+  const limits = shared ? { initial: [4000000, 1000000], total: [4150000, 1100000] }
+    : { initial: [5200000, 1300000], total: [5350000, 1400000] };
   for (const phase of ['initial', 'total']) {
     const [bytes, gzip] = limits[phase];
     if (report[phase].bytes > bytes || report[phase].gzip > gzip)

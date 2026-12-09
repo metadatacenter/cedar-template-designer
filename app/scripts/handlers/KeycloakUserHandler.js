@@ -3,7 +3,15 @@ function getCedarAuthUrl() {
   if (configuredUrl) {
     return configuredUrl.replace(/\/$/, '');
   }
-  return window.location.origin.replace('/cedar.', '/auth.');
+  // Each CEDAR application has a host of its own beside the sign-in host, such as
+  // workspace.metadatacenter.org beside auth.metadatacenter.org.
+  var location = window.location;
+  var labels = location.hostname.split('.');
+  if (labels.length < 3 || /^[0-9.]+$/.test(location.hostname)) {
+    return location.origin;
+  }
+  labels[0] = 'auth';
+  return location.protocol + '//' + labels.join('.') + (location.port ? ':' + location.port : '');
 }
 
 function KeycloakUserHandler() {
@@ -49,7 +57,10 @@ function KeycloakUserHandler() {
   this.initUserHandler = function (successCallback, failureCallback) {
     return keycloak.init({
           onLoad: 'check-sso',
-          silentCheckSsoRedirectUri: window.location.origin + '/silent-check-sso.html'
+          silentCheckSsoRedirectUri: window.location.origin + '/silent-check-sso.html',
+          // A browser application cannot keep a client secret. Proof Key for Code Exchange binds
+          // the authorization code to this page, so a code seen anywhere else cannot be redeemed.
+          pkceMethod: 'S256'
         }).then(function (authenticated) {
       return successCallback(authenticated);
     }).catch(function (error) {

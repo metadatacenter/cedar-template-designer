@@ -135,7 +135,7 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
     if (method === 'POST' && collection === 'template-drafts') {
       const source = current(id);
       const draftId = body.draftId ?? 'draft-template';
-      if (repository.has(core.resourcePathId(draftId))) throw new core.BackendError(412, { errorKey: 'nodeAlreadyPresent' });
+      if (repository.has(core.resourcePathId(draftId))) throw new core.BackendError(409, { errorKey: 'nodeAlreadyPresent' });
       // Publishing the source gives it a new revision; the draft takes the next in the series.
       repository.set(id, { data: { ...source, 'bibo:status': 'bibo:published' }, etag: '"published"' });
       const draft = store(core.resourcePathId(draftId), { ...body.template, 'pav:version': '0.0.2', 'bibo:status': 'bibo:draft', 'pav:previousVersion': source['@id'] }, draftId);
