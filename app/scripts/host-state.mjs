@@ -298,8 +298,8 @@ export class DesignerCoordinator {
     this.#server = { key: attempt.key, ...(attempt.payloadKey === undefined ? {} : {payloadKey: attempt.payloadKey}), issues };
     return unconfirmed;
   }
-  // An unsettled create or new version is checked by reading the identity it sent. One sent before
-  // identities were sent has none, so it cannot be checked and stays guarded.
+  // An unsettled create or new version is checked by reading the identity it sent. One without a
+  // client-minted identity cannot be checked and stays guarded.
   get canCheckSave() {
     return this.#active && (this.uncertainCreation ? Boolean(this.#creation)
       : ['save', 'acknowledgement'].includes(this.#pendingUpdate?.purpose));

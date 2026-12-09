@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 const tokens = root => resolve(root, 'node_modules/@org.metadatacenter/cedar-design-tokens/dist');
 /**
  * Whether the installed design tokens publish the compiled CEDAR fonts. When they do, the page
- * registers the faces once from fonts.css and each component is staged in its host-fonts bundle.
+ * registers the faces once from fonts.css and components are staged without bundled fonts.
  */
 export const hostFonts = root => existsSync(resolve(tokens(root), 'fonts.css'));
 // An older token package has no fonts.css. The page then links this, and each component keeps its own faces.

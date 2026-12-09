@@ -1,6 +1,4 @@
-// Configuration, component staging and local static serving for the Template Designer host,
-// with nothing beyond Node. gulp and gulp-connect did this before, and brought chokidar 3 and
-// braces with them for a watcher the host never used.
+// Configuration, component staging and local static serving for the Template Designer host.
 import { mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -87,7 +85,7 @@ export async function writeBuildInfo(base = root, env = process.env) {
   return info;
 }
 
-/** Copy the installed component bundles and design files into the tree the host serves. */
+/** Stage components, design files and host assets, then check the page-size budget. */
 export function stage(base = root) {
   for (const script of ['scripts/stage-components.mjs', 'scripts/stage-design.mjs', 'scripts/stage-host.mjs', 'scripts/check-page-size.mjs']) {
     execFileSync(process.execPath, [script], { cwd: base, stdio: 'inherit' });

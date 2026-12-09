@@ -260,7 +260,7 @@ test('every external-read allowance has a reason and names a key nothing here re
 
 test('every global written to version.js is read by the host', async t => {
   const { globals } = await writtenConfiguration(t);
-  // The asset globals come from stage-host.mjs, so their presence shows that writer ran as well.
+  // cedarHostAssets comes from stage-host.mjs, so its presence shows that writer ran as well.
   assert.ok(globals.has('cedarHostAssets') && globals.has('cedarCacheControl'));
   const read = readNames((await hostSources()).tokens, { globals: true });
   assert.deepEqual(unread(globals, key => read.has(key), allowed('version.js')), []);

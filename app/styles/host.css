@@ -65,7 +65,7 @@ dialog::backdrop { background: var(--cedar-dialog-backdrop); }
 dialog h2 { display: flex; align-items: center; gap: var(--cedar-space-2); margin: 0 0 var(--cedar-space-4); color: var(--cedar-text-title); font-size: var(--cedar-font-size-artifact-title); font-weight: var(--cedar-font-weight-medium); line-height: var(--cedar-line-height-heading); }
 #version-icon, #version-icon svg { display: block; flex: none; width: var(--cedar-icon-size-default); height: var(--cedar-icon-size-default); }
 dialog form { display: flex; justify-content: flex-end; gap: var(--cedar-space-3); }
-/* Leaving without saving stands apart from the two choices that stay in the designer. */
+/* Discarding changes stands apart from the two choices that keep them. */
 dialog form button[value=discard] { margin-inline-end: auto; }
 
 #back {

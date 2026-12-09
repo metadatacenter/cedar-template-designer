@@ -218,7 +218,7 @@ for(const [label,answer] of Object.entries(VERSIONING_REFUSALS)){
       expect(await page.locator('#editor > *').evaluate(el=>el.currentArtifact['schema:name'])).toBe('Refused version');
       await expect(page).toHaveURL(/\/templates\/edit\/item$/);
       if(expected.access){
-        // An access refusal keeps today's guard: Save waits for Recheck access, Sign in again or a reload.
+        // An access refusal keeps the access guard: Save waits for Recheck access, Sign in again or a reload.
         await expect(save).toBeDisabled();
         for(const control of ['#recheck-access','#sign-in-again','#reload'])await expect(page.locator(control)).toBeVisible();
         await expect(page.locator('#check-save')).toBeHidden();

@@ -5,13 +5,11 @@ import library from 'cedar-model-typescript-library';
 import {applyAuthorChanges, supersede} from '../app/scripts/author-changes.mjs';
 import {DesignerCoordinator, supersededShapes} from '../app/scripts/host-state.mjs';
 
-// Retaining what the author did not change is how the host avoids turning a save into a schema
-// migration. It is also how a stored shape the designer cannot represent, and the server refuses,
-// came back in every save: the designer's projection had already dropped or replaced it, the
-// projection compared equal to itself, and the stored branch was kept. The host's suites gave it a
-// designer whose projection was the stored artifact itself, so no test ever saw a projection differ
-// from what was stored. These cases give it what the real designer reports, and judge every saved
-// body by the model library's mirror of the server's field rules.
+// Retaining untouched branches avoids turning a save into a schema migration, but a stored shape
+// the designer cannot represent (and the server refuses) would otherwise be preserved because the
+// designer's projection already dropped or replaced it and compares equal to itself. These cases
+// supply the projection and superseded list the real designer reports, and judge every saved body
+// against the model library's mirror of the server's field rules.
 
 const {FieldValuePolicy, ValidationPolicy} = library;
 const FIELD = 'https://schema.metadatacenter.org/core/TemplateField';
@@ -34,7 +32,7 @@ function stored() {
       Legacy: definition('legacy', {inputType: 'textfield'}, {recommendedValue: false}),
     }};
 }
-/** What the designer's projection of it holds, as its own suite pins, and the list it reports. */
+/** What the designer's projection of it holds, as its own suite pins. */
 function opened() {
   const result = stored();
   result.properties.Count._valueConstraints.numberType = 'xsd:decimal';
