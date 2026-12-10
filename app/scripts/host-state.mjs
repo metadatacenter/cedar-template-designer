@@ -1,5 +1,5 @@
 import { JsonSourcePolicy, canonicalJson, ValidationPolicy } from './json-policy.mjs';
-import { applyAuthorChanges, supersede } from './author-changes.mjs';
+import { applyAuthorChanges, sameJson, supersede } from './author-changes.mjs';
 import { creationOutcome, sameRevision, updateOutcome } from './save-recovery.mjs';
 
 /** Compare documents independently of object key order. */
@@ -48,6 +48,7 @@ export class DesignerCoordinator {
   stored;
   etag;
   #generation = 0;
+  #recoveryVersion = 0;
   #active = true;
   #server;
   #committed = false;
@@ -84,10 +85,17 @@ export class DesignerCoordinator {
     this.#committed = false;
     this.#identity = undefined;
     this.#creation = undefined;
+    this.#recoveryVersion++;
   }
   /** The identity for this page's next create or new version, minted by `mint` the first time. */
   identity(mint) {
-    this.#identity ??= mint() ?? undefined;
+    if (this.#identity === undefined) {
+      const next = mint() ?? undefined;
+      if (next !== undefined) {
+        this.#identity = next;
+        this.#recoveryVersion++;
+      }
+    }
     return this.#identity ?? null;
   }
   #creationOf(write, attempt) {
@@ -160,6 +168,10 @@ export class DesignerCoordinator {
         purpose: 'access', attempt: { projection: copy.projection } };
     this.#server = copy.server;
     this.ready = true; this.loadFailed = false;
+    this.#recoveryVersion++;
+  }
+  recoverySignature(attempt) {
+    return attempt?.write ? null : String(this.#recoveryVersion);
   }
   report(designer, validation = designer?.validationReport) {
     let readable = true;
@@ -168,11 +180,22 @@ export class DesignerCoordinator {
       try {
         const artifact = designer?.currentArtifact;
         readable = Boolean(artifact && typeof artifact === 'object' && !Array.isArray(artifact));
+        let projected;
+        const getProjected = () => {
+          if (!projected) {
+            const payload = this.project(artifact);
+            projected = { payload, key: artifactKey(payload) };
+          }
+          return projected;
+        };
         if (this.#server && (this.#server.key !== artifactKey(artifact) ||
-            (this.#server.payloadKey !== undefined && this.#server.payloadKey !== artifactKey(this.project(artifact))))) this.#server = undefined;
+            (this.#server.payloadKey !== undefined && this.#server.payloadKey !== getProjected().key))) {
+          this.#server = undefined;
+          this.#recoveryVersion++;
+        }
         if (readable && !validation?.pendingValidation && Array.isArray(validation?.issues) &&
             validation.issues.every(issue => issue.source === 'host' || issue.severity === 'warning')) {
-          const payload = this.project(artifact), key = artifactKey(payload);
+          const { payload, key } = getProjected();
           if (this.#payloadValidation?.key !== key) {
             const verdict = this.#validatePayload(payload);
             const findings = verdict?.findings;
@@ -215,8 +238,9 @@ export class DesignerCoordinator {
    * designer superseded, which are saved as its projection holds them.
    */
   project(projection) {
-    return this.stored === undefined ? JsonSourcePolicy.clone(projection)
-      : applyAuthorChanges(supersede(this.stored, this.#superseded), this.#projection, projection, this.#replacements);
+    if (this.stored === undefined) return JsonSourcePolicy.clone(projection);
+    const base = this.#superseded.length ? supersede(this.stored, this.#superseded) : this.stored;
+    return applyAuthorChanges(base, this.#projection, projection, this.#replacements);
   }
   /** Retain the exact assessed release, alongside CED's projection of it, for Save and recovery. */
   rememberReplacement(artifact, document) {
@@ -234,7 +258,10 @@ export class DesignerCoordinator {
       }
     };
     const projection = find(document);
-    if (projection) this.#replacements.push(JsonSourcePolicy.clone({artifact, projection}));
+    if (projection) {
+      this.#replacements.push(JsonSourcePolicy.clone({artifact, projection}));
+      this.#recoveryVersion++;
+    }
   }
   unchanged(attempt, artifact) { return attempt.current() && attempt.key === artifactKey(artifact); }
   matches(attempt, designer) {
@@ -256,11 +283,14 @@ export class DesignerCoordinator {
     this.#committed = true;
     this.#server = undefined;
     if (write?.createsIdentity) { this.#identity = undefined; this.#creation = undefined; }
+    this.#recoveryVersion++;
   }
-  dirty(designer) {
+  dirty(designer, validation) {
     if (!this.#committed) return Boolean(designer?.isDirty);
-    try { return artifactKey(designer.currentArtifact) !== artifactKey(this.#projection) || designer.validationReport.issues.some(issue => issue.source === 'draft'); }
-    catch { return true; }
+    try {
+      const issues = (validation ?? designer.validationReport)?.issues ?? [];
+      return !sameJson(designer.currentArtifact, this.#projection) || issues.some(issue => issue.source === 'draft');
+    } catch { return true; }
   }
   failed(error, attempt) {
     if (!attempt?.current()) return;
@@ -296,6 +326,7 @@ export class DesignerCoordinator {
       });
     }
     this.#server = { key: attempt.key, ...(attempt.payloadKey === undefined ? {} : {payloadKey: attempt.payloadKey}), issues };
+    this.#recoveryVersion++;
     return unconfirmed;
   }
   // An unsettled create or new version is checked by reading the identity it sent. One without a
@@ -332,6 +363,7 @@ export class DesignerCoordinator {
     this.writable = true;
     this.#server = undefined;
     this.#pendingUpdate = undefined;
+    this.#recoveryVersion++;
     return result;
   }
   /**
@@ -368,10 +400,11 @@ export class DesignerCoordinator {
     this.#creation = undefined;
     this.#pendingUpdate = undefined;
     this.#server = undefined;
+    this.#recoveryVersion++;
     return adopted ? 'adopted' : result;
   }
   finishCheck(check) { if (check?.current()) this.checking = false; }
   finish(attempt) { if (attempt?.current()) this.saving = false; }
-  failLoad() { this.#generation++; this.checking = false; this.#pendingUpdate = undefined; this.saving = false; this.ready = false; this.writable = false; this.loadFailed = true; }
+  failLoad() { this.#generation++; this.#recoveryVersion++; this.checking = false; this.#pendingUpdate = undefined; this.saving = false; this.ready = false; this.writable = false; this.loadFailed = true; }
   dispose() { this.#active = false; this.#generation++; }
 }

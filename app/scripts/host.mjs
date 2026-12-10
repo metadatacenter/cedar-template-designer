@@ -17,7 +17,7 @@ const ui = Object.fromEntries(['back', 'save', 'save-help', 'title', 'state', 'm
 let validateArtifact;
 const validatePayload = artifact => validateArtifact(artifact);
 const state = new DesignerCoordinator(validatePayload);
-let designer, leaving = false, discarded = false, returnUrl, route, saved = false, folderId, request, config, auth, draftStore, offeredDraft;
+let designer, leaving = false, discarded = false, returnUrl, route, saved = false, folderId, request, config, auth, draftStore, offeredDraft, lastKeptDraft = null, lastKeptRecovery = null;
 // The stored artifact is one the designer cannot read, so reloading it cannot help.
 let unreadable = false, openingAccessRefused = false, forwardedFindings;
 // Why a clean opening cannot be edited: 'published', 'access' to the artifact or 'folder' access to
@@ -47,7 +47,7 @@ function restoredMessage() {
   return t(!ui['check-save'].hidden ? 'Draft.RestoredCheckSave' : !ui['recheck-access'].hidden ? 'Draft.RestoredRecheckAccess' :
     !ui['sign-in-again'].hidden ? 'Draft.RestoredSignIn' : 'Draft.RestoredBlocked');
 }
-function dirty() { return !leaving && state.dirty(designer); }
+function dirty(validation) { return !leaving && state.dirty(designer, validation); }
 /** Show `key`'s text in `element`, and keep it there when the language changes. */
 function localize(element, key) { element.dataset.i18n = key; element.textContent = t(key); }
 // A new field opens its type chooser as a dialog over the whole page, which would cover the offer of a
@@ -59,15 +59,46 @@ function canRecheckOpeningAccess() {
   return !offeredDraft && !dirty() && ((state.loadFailed && openingAccessRefused) ||
     (state.ready && !state.writable && !state.reloadRequired && readOnlyReason !== 'published'));
 }
-function keepDraft(attempt) {
+function keepDraft(attempt, isDirty) {
   if (leaving || !draftStore || !designer || offeredDraft || !state.ready || (state.saving && !attempt?.write) || typeof designer.captureDraft !== 'function') return;
   try {
-    if (dirty() || state.reloadRequired || attempt?.write) draftStore.write(draftStore.capture(designer, state, attempt));
-    else draftStore.clear();
+    const keep = (isDirty ?? dirty()) || state.reloadRequired || Boolean(attempt?.write);
+    if (keep) {
+      const draft = designer.captureDraft();
+      const recoverySig = state.recoverySignature(attempt);
+      if (
+        recoverySig !== null &&
+        ui['draft-storage-error'].hidden &&
+        lastKeptDraft &&
+        lastKeptDraft.scope === draftStore.scope &&
+        lastKeptDraft.state === draft?.state &&
+        lastKeptDraft.recoverySig === recoverySig
+      ) {
+        return;
+      }
+      const coordinatorJson =
+        recoverySig !== null && lastKeptRecovery && lastKeptRecovery.sig === recoverySig
+          ? lastKeptRecovery.json
+          : JsonSourcePolicy.stringify(state.captureRecovery(attempt));
+      draftStore.writeSerialized(draft, coordinatorJson);
+      if (recoverySig !== null) {
+        lastKeptRecovery = { sig: recoverySig, json: coordinatorJson };
+        lastKeptDraft = { scope: draftStore.scope, state: draft?.state, recoverySig };
+      } else {
+        lastKeptDraft = null;
+      }
+    } else {
+      draftStore.clear();
+      lastKeptDraft = null;
+    }
     ui['draft-storage-error'].hidden = true;
-  } catch { ui['draft-storage-error'].hidden = false; }
+  } catch {
+    lastKeptDraft = null;
+    ui['draft-storage-error'].hidden = false;
+  }
 }
 function clearDraft() {
+  lastKeptDraft = null;
   try { draftStore?.clear(); offeredDraft = null; } catch { ui['draft-storage-error'].hidden = false; }
 }
 // Follow the address to the saved artifact without writing a snapshot. A confirmed write makes the
@@ -77,6 +108,7 @@ function bindDraftStoreToAddress() {
   const scope = draftScope(config.resourceRestAPI, auth.getParsedToken().sub,
     { ...route, id: route.id ? resourcePathId(route.id) : '' }, folderId);
   if (draftStore?.scope === scope) return;
+  lastKeptDraft = null;
   try { draftStore?.clear(); } catch { ui['draft-storage-error'].hidden = false; }
   draftStore = new DesignerDraftStore(scope);
 }
@@ -86,6 +118,7 @@ function selectDraftStore() {
     { ...route, id: route.id ? resourcePathId(route.id) : '' }, folderId);
   const next = new DesignerDraftStore(scope);
   if (previous && previous.scope !== scope) {
+    lastKeptDraft = null;
     // Store the confirmed identity before removing the old route's journal.
     try { next.write(next.capture(designer, state)); previous.clear(); }
     catch { ui['draft-storage-error'].hidden = false; }
@@ -109,11 +142,14 @@ ui['server-issues'].addEventListener('toggle', syncFindingsScroll);
 window.addEventListener('resize', syncFindingsScroll);
 if (typeof ResizeObserver === 'function') new ResizeObserver(syncFindingsScroll).observe(ui['server-issues-list']);
 function update() {
-  const report = state.report(designer);
+  let validation = designer?.validationReport;
+  const report = state.report(designer, validation);
+  const isDirty = dirty(validation);
   const findingsKey = JSON.stringify(report.server);
   if (designer && typeof designer.revealValidationFinding === 'function' && findingsKey !== forwardedFindings) {
     forwardedFindings = findingsKey;
     designer.validationFindings = report.server.map(({location, message, severity}) => ({location: location || '', message, severity}));
+    validation = designer?.validationReport;
   }
   ui.save.disabled = !report.canSave || Boolean(offeredDraft);
   ui['draft-offer'].hidden = !offeredDraft;
@@ -126,7 +162,7 @@ function update() {
   ui.reload.hidden = !(state.loadFailed || state.reloadRequired) || state.uncertainCreation || unreadable || canRecheckOpeningAccess();
   ui.reload.disabled = state.saving || state.checking;
   // Reloading drops what the designer holds, so while it holds changes the button says it discards them.
-  localize(ui.reload, dirty() ? 'Header.DiscardAndReopen' : 'Header.Reload');
+  localize(ui.reload, isDirty ? 'Header.DiscardAndReopen' : 'Header.Reload');
   ui['check-save'].hidden = !state.canCheckSave;
   ui['check-save'].disabled = state.saving || state.checking;
   ui['recheck-access'].hidden = !(state.canRecheckAccess || canRecheckOpeningAccess());
@@ -136,7 +172,7 @@ function update() {
   ui['recheck-access'].disabled = state.saving || state.checking;
   ui['server-issues'].hidden = !report.server.length;
   ui['server-issues-title'].textContent = counted('Message.ServerFindings', report.server.length);
-  const designerIssues = designer?.validationReport?.issues ?? [];
+  const designerIssues = validation?.issues ?? [];
   const includedInSummary = report.server.length && report.server.every(issue => designerIssues.some(finding =>
     finding.source === 'host' && finding.shown && finding.location === (issue.location || '') &&
     finding.message === issue.message && finding.severity === issue.severity));
@@ -145,7 +181,7 @@ function update() {
   for (const issue of report.server) {
     const row = document.createElement('li');
     const text = `${issue.location || '/'}: ${issue.message}`;
-    const mapped = designer?.validationReport?.issues.some(finding => finding.source === 'host' && finding.location === (issue.location || '') && !finding.unmapped);
+    const mapped = designerIssues.some(finding => finding.source === 'host' && finding.location === (issue.location || '') && !finding.unmapped);
     if (mapped && typeof designer.revealValidationFinding === 'function') {
       const link = document.createElement('button');
       link.type = 'button'; link.className = 'finding-link'; link.textContent = text;
@@ -161,11 +197,11 @@ function update() {
   if (blocked) ui.save.setAttribute('aria-describedby', 'save-tooltip');
   else ui.save.removeAttribute('aria-describedby');
   ui.state.dataset.saveState = String(!state.saving && state.writable);
-  ui.state.dataset.dirty = String(!state.saving && state.writable && dirty());
+  ui.state.dataset.dirty = String(!state.saving && state.writable && isDirty);
   // Until it is edited, an artifact is unmodified, whether read from the server or new; only a save made here is reported as saved.
   // Recheck access can lift a block on saving without a reload, so while it is offered the status does not ask for one.
   ui.state.textContent = t(state.loadFailed ? 'State.LoadFailed' : !state.ready ? 'Page.Loading' : state.canCheckSave ? 'State.SaveUnconfirmed' :
-    state.canRecheckAccess ? 'State.SavingBlocked' : state.reloadRequired ? 'State.ReloadRequired' : state.saving ? 'State.Saving' : !state.writable ? 'State.ReadOnly' : dirty() ? 'State.Modified' : saved ? 'State.Saved' : 'State.Unmodified');
+    state.canRecheckAccess ? 'State.SavingBlocked' : state.reloadRequired ? 'State.ReloadRequired' : state.saving ? 'State.Saving' : !state.writable ? 'State.ReadOnly' : isDirty ? 'State.Modified' : saved ? 'State.Saved' : 'State.Unmodified');
   if (designer) {
     designer.readOnly = !state.writable || choiceWouldCoverOffer();
     designer.inert = !state.ready || state.loadFailed || state.saving || Boolean(offeredDraft);
@@ -175,7 +211,7 @@ function update() {
   // work on show, which at a large text size runs past the screen, before choosing.
   if (offeredDraft && designer) ui.editor.setAttribute('tabindex', '0');
   else ui.editor.removeAttribute('tabindex');
-  keepDraft();
+  keepDraft(undefined, isDirty);
 }
 window.addEventListener('pagehide', () => { request?.dispose(); state.dispose(); });
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseJson, canonicalJson, JsonSourcePolicy} from '../app/scripts/json-policy.mjs';
 import {createBackend} from '../app/scripts/host-core.mjs';
-import {applyAuthorChanges} from '../app/scripts/author-changes.mjs';
+import {applyAuthorChanges, sameJson} from '../app/scripts/author-changes.mjs';
 import {authoredKey, updateOutcome} from '../app/scripts/save-recovery.mjs';
 import {DesignerCoordinator} from '../app/scripts/host-state.mjs';
 import {DesignerDraftStore, draftScope} from '../app/scripts/host-draft.mjs';
@@ -36,4 +36,20 @@ test('generic JSON parsing requires exactly one value and preserves decoded key 
   for (const value of [[], null, 'text', true, 2]) assert.deepEqual(parseJson(JSON.stringify(value)), value);
   for (const value of ['1,"extra":2', '{"a":1,"\\u0061":2}', '{} {}', '[1,]']) assert.throws(() => parseJson(value));
   assert.notEqual(canonicalJson({'é': 1}), canonicalJson({'é': 1}));
+});
+test('sameJson agrees with canonicalJson across key order, undefined slots, -0, and exact decimals', () => {
+  const exact = parseJson('{"n":9007199254740993}').n;
+  const pairs = [
+    [{b: 2, a: 1}, {a: 1, b: 2}],
+    [{a: 1, b: undefined}, {a: 1}],
+    [[1, undefined, 2], [1, null, 2]],
+    [{z: -0}, {z: 0}],
+    [{n: exact}, {n: parseJson('{"n":9007199254740993}').n}],
+    [{n: exact}, {n: 9007199254740992}],
+    [{a: [1, 2]}, {a: [1, 3]}],
+    [{a: 1}, {a: 1, b: 2}],
+  ];
+  for (const [left, right] of pairs) {
+    assert.equal(sameJson(left, right), canonicalJson(left) === canonicalJson(right));
+  }
 });

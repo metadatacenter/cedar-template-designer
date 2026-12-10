@@ -26,6 +26,12 @@ export class DesignerDraftStore {
   get backend() { return this.storage ?? sessionStorage; }
   read() { const raw = this.backend.getItem(this.key); return raw ? readDraft(raw, this.scope) : null; }
   write(value) { this.backend.setItem(this.key, JsonSourcePolicy.stringify(value)); }
+  writeSerialized(draft, coordinatorJson) {
+    this.backend.setItem(
+      this.key,
+      `{"format":"cedar-host-draft","version":1,"scope":${JSON.stringify(this.scope)},"draft":${JsonSourcePolicy.stringify(draft)},"coordinator":${coordinatorJson}}`,
+    );
+  }
   clear() { this.backend.removeItem(this.key); }
   capture(designer, coordinator, attempt) {
     return { format: 'cedar-host-draft', version: 1, scope: this.scope,
