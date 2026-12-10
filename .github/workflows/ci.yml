@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: build-${{ github.workflow }}-${{ github.ref }}
@@ -24,10 +25,14 @@ jobs:
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      performance-baseline: ${{ steps.baseline.outputs.ref }}
 
     steps:
       - name: Check out the Template Designer
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Use Node 24.22.1
         uses: actions/setup-node@v6
@@ -70,6 +75,14 @@ jobs:
 
       - name: Reject independent icon sources
         run: python3 shared-design-checks/tools/check_icons.py --repo .
+
+      - name: Resolve a buildable performance baseline
+        id: baseline
+        env:
+          BASELINE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASELINE_BRANCH: ${{ github.base_ref || github.ref_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/performance-baseline.mjs
 
       - name: Share the production host with browser and performance checks
         uses: actions/upload-artifact@v7
@@ -161,6 +174,6 @@ jobs:
     uses: metadatacenter/cedar-development/.github/workflows/frontend-performance-paired.yml@8e699a1bbf26abd4315b76ca84f889595eb7d5f7
     with:
       component: designer
-      baseline-ref: ${{ github.event.pull_request.base.sha || github.event.before }}
+      baseline-ref: ${{ needs.package.outputs.performance-baseline }}
       candidate-artifact: designer-performance-app
       harness-ref: 8e699a1bbf26abd4315b76ca84f889595eb7d5f7

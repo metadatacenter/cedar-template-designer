@@ -137,6 +137,13 @@ error retention, token refresh and repository child search without the stack.
 `browser/`. It serves the real host page and answers its backend, sign-in and designer in
 the browser.
 
+The paired performance job normally compares with the pull request base or previous pushed
+commit. If that commit's CI package job failed, it instead uses the nearest first-parent ancestor
+with passing CI and records both revisions and their runs in the job summary. This keeps an
+incomplete dependency rollout from becoming an unbuildable benchmark input. Candidate checks,
+the fixed reference and measurement budgets remain in force; missing CI evidence or a failed
+performance/browser test alone never replaces the requested baseline.
+
 `browser/tests/accessibility.spec.mjs` checks the host's own page with axe-core in each state
 the other browser specs reach. These include opening and its failures, editing and saving,
 the access and save-status checks, retained drafts, server findings and the version dialog.
