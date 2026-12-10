@@ -142,14 +142,13 @@ ui['server-issues'].addEventListener('toggle', syncFindingsScroll);
 window.addEventListener('resize', syncFindingsScroll);
 if (typeof ResizeObserver === 'function') new ResizeObserver(syncFindingsScroll).observe(ui['server-issues-list']);
 function update() {
-  let validation = designer?.validationReport;
+  const validation = designer?.validationReport;
   const report = state.report(designer, validation);
   const isDirty = dirty(validation);
   const findingsKey = JSON.stringify(report.server);
   if (designer && typeof designer.revealValidationFinding === 'function' && findingsKey !== forwardedFindings) {
     forwardedFindings = findingsKey;
     designer.validationFindings = report.server.map(({location, message, severity}) => ({location: location || '', message, severity}));
-    validation = designer?.validationReport;
   }
   ui.save.disabled = !report.canSave || Boolean(offeredDraft);
   ui['draft-offer'].hidden = !offeredDraft;
@@ -172,7 +171,7 @@ function update() {
   ui['recheck-access'].disabled = state.saving || state.checking;
   ui['server-issues'].hidden = !report.server.length;
   ui['server-issues-title'].textContent = counted('Message.ServerFindings', report.server.length);
-  const designerIssues = validation?.issues ?? [];
+  const designerIssues = report.server.length ? (designer?.validationReport?.issues ?? []) : [];
   const includedInSummary = report.server.length && report.server.every(issue => designerIssues.some(finding =>
     finding.source === 'host' && finding.shown && finding.location === (issue.location || '') &&
     finding.message === issue.message && finding.severity === issue.severity));
