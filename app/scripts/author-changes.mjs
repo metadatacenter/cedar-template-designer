@@ -4,6 +4,44 @@ const keyOf = canonicalJson;
 const definition = value => object(value) && object(value._ui) && object(value.properties) &&
   typeof value['@id'] === 'string' && value['@id'];
 
+/** Key-order-independent JSON equality matching `canonicalJson(a) === canonicalJson(b)` without allocations. */
+export function sameJson(a, b) {
+  if (Object.is(a, b)) return true;
+  if (a === undefined || b === undefined) return false;
+  if (a === null || b === null) return false;
+  const aExact = ExactDecimal.isExact(a), bExact = ExactDecimal.isExact(b);
+  if (aExact || bExact) {
+    if (aExact && bExact) return a.toString() === b.toString();
+    if (typeof a === 'number' || typeof b === 'number') return keyOf(a) === keyOf(b);
+    return false;
+  }
+  if (typeof a !== 'object' || typeof b !== 'object') return a === b;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      const av = a[i] === undefined ? null : a[i];
+      const bv = b[i] === undefined ? null : b[i];
+      if (!sameJson(av, bv)) return false;
+    }
+    return true;
+  }
+  const aKeys = Object.keys(a), bKeys = Object.keys(b);
+  let aDefined = 0;
+  for (let i = 0; i < aKeys.length; i++) {
+    const k = aKeys[i], av = a[k];
+    if (av === undefined) continue;
+    aDefined++;
+    if (!Object.hasOwn(b, k) || !sameJson(av, b[k])) return false;
+  }
+  let bDefined = 0;
+  for (let i = 0; i < bKeys.length; i++) if (b[bKeys[i]] !== undefined) bDefined++;
+  return aDefined === bDefined;
+}
+
+function setProp(target, key, value) {
+  Object.defineProperty(target, key, { value, enumerable: true, configurable: true, writable: true });
+}
+
 // A key is a placement name, not the identity of the definition placed there.
 // Reused definitions can share an @id: their property IRI disambiguates placements.
 // Neither index chooses arbitrarily when an identity occurs more than once.
@@ -39,7 +77,7 @@ function childSources(opened, edited) {
  * Arrays are complete authored values (order, types, choices and constraints).
  */
 export function applyAuthorChanges(stored, opened, edited, replacements = []) {
-  if (keyOf(opened) === keyOf(edited)) return JsonSourcePolicy.clone(stored);
+  if (sameJson(opened, edited)) return JsonSourcePolicy.clone(stored);
   if (!object(opened) || !object(edited)) return JsonSourcePolicy.clone(edited);
   // An explicit reusable-version replacement adopts that complete definition. Hidden branches
   // retained for ordinary editing must not be carried from the old identity into the new one.
@@ -69,19 +107,29 @@ export function applyAuthorChanges(stored, opened, edited, replacements = []) {
     return { ...JsonSourcePolicy.clone(edited), items: applyAuthorChanges(stored, opened, edited.items, replacements) };
   if (opened.type === 'array' && definition(opened.items) && definition(edited))
     return applyAuthorChanges(stored?.items, opened.items, edited, replacements);
-  const result = object(stored) ? JsonSourcePolicy.clone(stored) : {};
+  const result = {};
   const sources = childSources(opened, edited);
-  for (const key of new Set([...Object.keys(opened), ...Object.keys(edited)])) {
-    if (!Object.hasOwn(edited, key)) {
-      delete result[key];
-    } else {
-      const source = sources.get(key) ?? key;
-      const value = Object.hasOwn(opened, source)
-        ? applyAuthorChanges(object(stored) && Object.hasOwn(stored, source) ? stored[source] : undefined, opened[source], edited[key], replacements)
-        : JsonSourcePolicy.clone(edited[key]);
-      if (value === undefined) delete result[key];
-      else Object.defineProperty(result, key, {value, enumerable: true, configurable: true, writable: true});
+  const hasStored = object(stored);
+  const resolved = key => {
+    const source = sources.get(key) ?? key;
+    return Object.hasOwn(opened, source)
+      ? applyAuthorChanges(hasStored && Object.hasOwn(stored, source) ? stored[source] : undefined, opened[source], edited[key], replacements)
+      : JsonSourcePolicy.clone(edited[key]);
+  };
+  if (hasStored) {
+    for (const key of Object.keys(stored)) {
+      if (!Object.hasOwn(opened, key) && !Object.hasOwn(edited, key)) {
+        setProp(result, key, JsonSourcePolicy.clone(stored[key]));
+      } else if (Object.hasOwn(edited, key)) {
+        const value = resolved(key);
+        if (value !== undefined) setProp(result, key, value);
+      }
     }
+  }
+  for (const key of Object.keys(edited)) {
+    if (hasStored && Object.hasOwn(stored, key)) continue;
+    const value = resolved(key);
+    if (value !== undefined) setProp(result, key, value);
   }
   return result;
 }

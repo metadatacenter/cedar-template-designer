@@ -1,7 +1,7 @@
 // Every Designer message that carries a count, at zero, one and two, in English and Hungarian.
 //
-// A number before a noun needs a singular in English: "Server validation: 1 findings" was what
-// one meant. The host keeps that singular under the message's key with `One` appended, as
+// A number before a noun needs a singular in English (for example, "1 finding" rather than
+// "1 findings"). The host keeps that singular under the message's key with `One` appended, as
 // Workspace does, and chooses it in one place, `counted` in i18n.mjs. Hungarian keeps a noun
 // singular after any number, so its two texts read alike. This fails when a counted message has
 // no singular, when its singular still reads as a plural, or when a script picks the form itself.

@@ -154,7 +154,6 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
     if (method === 'GET' && !rest && collection === 'templates') throw new core.BackendError(404);
     return { data: { '@id': 'template-id', homeFolderId: 'home', currentUserPermissions: {capabilities: access.writable ? ['createInFolder', 'updateResource'] : []} }, etag: '"one"' };
   };
-  // Navigation probes inspect the guard without actually leaving this fake page.
   request.dispose = () => {};
   const source = (await readFile(new URL('../app/scripts/host.mjs', import.meta.url), 'utf8'))
     .replace(/^import \{[^;]+from '\.\/json-policy\.mjs';/m, 'const { JsonSourcePolicy, TextPolicy } = policy;')
@@ -1021,6 +1020,24 @@ test('a draft the browser refuses to keep is reported until it can be kept', asy
   h.change();
   assert.equal(h.node('draft-storage-error').hidden, true);
   assert.notEqual(sessionStorage.getItem(DRAFT_KEY), null);
+});
+test('consecutive updates with an unchanged draft skip redundant sessionStorage writes', async t => {
+  t.after(() => sessionStorage.clear());
+  const h = await host(false, ['en-US'], true, null, false, { retained: true });
+  let writes = 0;
+  const original = Storage.prototype.setItem;
+  t.mock.method(Storage.prototype, 'setItem', function (key, value) {
+    if (key === DRAFT_KEY) writes++;
+    return original.call(this, key, value);
+  });
+  h.designer.currentArtifact = { ...OPENED, 'schema:name': 'Study, edited' };
+  h.designer.isDirty = true;
+  h.change();
+  h.change();
+  assert.equal(writes, 1);
+  h.designer.currentArtifact = { ...OPENED, 'schema:name': 'Study, edited twice' };
+  h.change();
+  assert.equal(writes, 2);
 });
 test('Reload asks before discarding changes and then removes the draft, and Back without changes removes it too', async t => {
   t.after(() => sessionStorage.clear());

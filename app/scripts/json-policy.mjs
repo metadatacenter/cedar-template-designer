@@ -8,12 +8,29 @@ export function parseJson(source) {
 }
 export function canonicalJson(value) {
   if (value === undefined) return 'undefined';
-  function ordered(node) {
-    if (ExactDecimal.isExact(node)) return node;
-    if (Array.isArray(node)) return node.map(ordered);
-    if (node && typeof node === 'object') return Object.fromEntries(Object.entries(node)
-      .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, value]) => [key, ordered(value)]));
-    return node;
+  function write(node) {
+    if (node === null) return 'null';
+    if (typeof node === 'string' || typeof node === 'boolean') return JSON.stringify(node);
+    if (typeof node === 'number') return Number.isSafeInteger(node) ? (node === 0 ? '0' : String(node)) : JsonSourcePolicy.stringify(node);
+    if (ExactDecimal.isExact(node)) return node.toString();
+    if (Array.isArray(node)) {
+      if (!node.length) return '[]';
+      const parts = new Array(node.length);
+      for (let i = 0; i < node.length; i++) parts[i] = node[i] === undefined ? 'null' : write(node[i]);
+      return '[' + parts.join(',') + ']';
+    }
+    if (typeof node === 'object') {
+      const keys = Object.keys(node).sort();
+      if (!keys.length) return '{}';
+      const parts = [];
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i];
+        const child = node[key];
+        if (child !== undefined) parts.push(JSON.stringify(key) + ':' + write(child));
+      }
+      return '{' + parts.join(',') + '}';
+    }
+    return JsonSourcePolicy.stringify(node);
   }
-  return JsonSourcePolicy.stringify(ordered(value));
+  return write(value);
 }

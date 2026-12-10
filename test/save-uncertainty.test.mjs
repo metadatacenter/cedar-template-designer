@@ -50,7 +50,7 @@ for (const operation of ['assessment', 'create', 'update', 'version'])
       assert.equal(state.report(designer).server.length, 0);
       assert.equal(state.beginSave(designer) === null, state.reloadRequired);
       assert.equal(calls.length, ['assessment', 'create'].includes(operation) ? 1 : 2);
-      // Only an unsettled create or new version is checked by reading its identity.
+      // Only an unsettled write (not a failed assessment or definitive refusal) offers a status check.
       assert.equal(state.canCheckSave, uncertain);
       const write = calls.at(-1);
       if (operation === 'create') {

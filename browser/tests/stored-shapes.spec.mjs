@@ -6,10 +6,10 @@ import library from 'cedar-model-typescript-library';
 import {host} from './host-fixture.mjs';
 
 // A stored artifact carrying a shape the designer cannot represent and the server refuses, opened in the
-// real designer and saved at once. The designer's projection drops or replaces the shape, and the host
-// retains every stored branch the author did not change, so without the designer's list of superseded
-// shapes the stored one went back in the body and the server refused it. Every other suite here serves a
-// stand-in designer whose projection is the stored artifact itself, so none of them could see it.
+// real designer and saved at once. The designer's projection drops or replaces the shape, and because the
+// host retains untouched stored branches, the designer's list of superseded shapes is what prevents the
+// refused shape from being sent back to the server. Suites using the stand-in designer cannot exercise
+// this because its projection is the stored artifact itself.
 //
 // The designer is the installed package, or the bundle CEDAR_CED_BUNDLE names, relative to this
 // repository, for a designer change not yet published. The stored template is template-038 of the

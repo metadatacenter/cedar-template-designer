@@ -5,9 +5,9 @@ const registry = JSON.parse(
   readFileSync(new URL("../../.ui-surfaces.json", import.meta.url), "utf8"),
 );
 // Render the actual host markup and stylesheet. Authentication/component behavior
-// is covered by the host suite; this fixture isolates the host-owned surfaces. The
-// designer's bundle registers the shared Roboto faces for the whole page; without its
-// script the fixture registers the same faces from the token package.
+// is covered by the host suite; this fixture isolates the host-owned surfaces and
+// registers the shared Roboto faces directly from the token package instead of staging
+// components/fonts.css.
 async function host(page) {
   const html = readFileSync(
     new URL("../../app/index.html", import.meta.url),
