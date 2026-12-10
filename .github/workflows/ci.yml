@@ -121,8 +121,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: maven
-          cache-dependency-path: package-lock.json
+      - name: Restore Maven repository cache for Java oracle
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-${{ runner.arch }}-java-oracle-m2-v1-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-java-oracle-m2-v1-
       - name: Install test dependencies
         run: |
           npm ci

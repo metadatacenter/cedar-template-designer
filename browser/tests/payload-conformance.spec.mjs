@@ -24,7 +24,7 @@ function artifact(kind) {
 }
 let oracle;
 test.describe.configure({mode:'serial'});
-test.beforeAll(async()=>{test.setTimeout(180000);oracle=await createJavaOracle(SchemaArtifactValidator.schemaDigests,JsonSourcePolicy.stringify.bind(JsonSourcePolicy));});
+test.beforeAll(async()=>{test.setTimeout(360000);oracle=await createJavaOracle(SchemaArtifactValidator.schemaDigests,JsonSourcePolicy.stringify.bind(JsonSourcePolicy));});
 test.afterAll(async()=>{await oracle?.close();});
 async function validatePayload(body,kind) {
   const verdict=await oracle.validate(body,kind);
