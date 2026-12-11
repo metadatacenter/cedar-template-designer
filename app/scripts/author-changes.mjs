@@ -6,6 +6,8 @@ const definition = value => object(value) && object(value._ui) && object(value.p
 
 /** Key-order-independent JSON equality matching `canonicalJson(a) === canonicalJson(b)` without allocations. */
 export function sameJson(a, b) {
+  if (typeof a === 'number' && !Number.isFinite(a)) keyOf(a);
+  if (typeof b === 'number' && !Number.isFinite(b)) keyOf(b);
   if (Object.is(a, b)) return true;
   if (a === undefined || b === undefined) return false;
   if (a === null || b === null) return false;

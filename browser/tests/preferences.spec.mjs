@@ -142,9 +142,9 @@ const BUNDLE = resolve(fileURLToPath(new URL('../../', import.meta.url)),
 const DESIGNER_HAS_PREFERENCES = readFileSync(BUNDLE, 'utf8').includes('preferencesChange');
 const ITEM = '5f0d8c3e-2b7a-4c1e-9d6f-3a8b7c2e1f40';
 function storedTemplate() {
-  const value = CedarBuilders.templateBuilder().withSchemaName('Study').withDescription('Study schema').build();
+  let value = CedarBuilders.templateBuilder().withSchemaName('Study').withDescription('Study schema').build();
   const child = CedarBuilders.textFieldBuilder().withSchemaName('Value').withDescription('Value schema').build();
-  value.addChild(child, child.createDeploymentBuilder('Value').build());
+  value = value.withChild(child, child.createDeploymentBuilder('Value').build());
   const source = CedarWriters.json().getStrict().getWriterForArtifact(value).getAsJsonNode(value);
   source['@id'] = `https://repo.designer.test/templates/${ITEM}`;
   return source;

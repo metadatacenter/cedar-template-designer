@@ -33,7 +33,7 @@ export async function pageSize(root) {
   // every actual script, stylesheet and font request against this inventory.
   await add('host/host.mjs');
   await add('host/host.css');
-  await scripts('scripts/keycloak');
+  await scripts('host/keycloak');
   await scripts('scripts/handlers');
   const manifest = JSON.parse(await readFile(resolve(app, 'components/manifest.json'), 'utf8'));
   const shared = Object.values(manifest).every(entry => entry.bundle === 'integration.mjs');

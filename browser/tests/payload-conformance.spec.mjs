@@ -13,10 +13,10 @@ const BUNDLE=resolve(ROOT,process.env.CEDAR_CED_BUNDLE??'node_modules/cedar-embe
 const ITEM='5f0d8c3e-2b7a-4c1e-9d6f-3a8b7c2e1f40';
 function artifact(kind) {
   const builder=kind==='template'?CedarBuilders.templateBuilder():kind==='element'?CedarBuilders.templateElementBuilder():CedarBuilders.textFieldBuilder();
-  const value=builder.withSchemaName('Study').withDescription('Study schema').build();
+  let value=builder.withSchemaName('Study').withDescription('Study schema').build();
   if(kind!=='field') {
     const child=CedarBuilders.textFieldBuilder().withSchemaName('Value').withDescription('Value schema').build();
-    value.addChild(child,child.createDeploymentBuilder('Value').withMultiInstance(true).withMinItems(0).withMaxItems(5).build());
+    value=value.withChild(child,child.createDeploymentBuilder('Value').withMultiInstance(true).withMinItems(0).withMaxItems(5).build());
   }
   const source=CedarWriters.json().getStrict().getWriterForArtifact(value).getAsJsonNode(value);
   source['@id']=`https://repo.designer.test/${kind==='template'?'templates':kind==='element'?'template-elements':'template-fields'}/${ITEM}`;
