@@ -53,3 +53,20 @@ test('sameJson agrees with canonicalJson across key order, undefined slots, -0, 
     assert.equal(sameJson(left, right), canonicalJson(left) === canonicalJson(right));
   }
 });
+test('sameJson and canonicalJson reject non-finite numbers, cycles, excessive nesting, non-plain objects, and toJSON', () => {
+  assert.throws(() => canonicalJson(Number.NaN));
+  assert.throws(() => sameJson(Number.NaN, Number.NaN));
+  assert.throws(() => sameJson(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY));
+  const cyclic = {};
+  cyclic.self = cyclic;
+  assert.throws(() => canonicalJson(cyclic), TypeError);
+  let deep = {};
+  let cursor = deep;
+  for (let i = 0; i < 1005; i++) {
+    cursor.next = {};
+    cursor = cursor.next;
+  }
+  assert.throws(() => canonicalJson(deep), TypeError);
+  assert.throws(() => canonicalJson(new Date()), TypeError);
+  assert.throws(() => canonicalJson({toJSON: () => 'custom'}), TypeError);
+});
