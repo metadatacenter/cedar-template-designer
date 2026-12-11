@@ -1,6 +1,7 @@
 import {build} from 'esbuild';
 import {createHash} from 'node:crypto';
-import {mkdir, readFile, writeFile, realpath} from 'node:fs/promises';
+import {copyFile, mkdir, readFile, writeFile, realpath} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import {resolve, relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -41,6 +42,15 @@ export async function stageHost(root) {
     };
   }
   await writeFile(resolve(output, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+  const keycloakPackage = existsSync(resolve(root, 'node_modules/keycloak-js/lib/keycloak.js'))
+    ? resolve(root, 'node_modules/keycloak-js')
+    : fileURLToPath(new URL('../node_modules/keycloak-js', import.meta.url));
+  const keycloakOutput = resolve(output, 'keycloak');
+  await mkdir(keycloakOutput, {recursive: true});
+  for (const name of ['keycloak.js', 'deprecations.js', 'keycloak-dpop.js']) {
+    await copyFile(resolve(keycloakPackage, 'lib', name), resolve(keycloakOutput, name));
+  }
+  await copyFile(resolve(keycloakPackage, 'LICENSE.txt'), resolve(keycloakOutput, 'LICENSE.txt'));
   await writeHostAssetVersion(root);
   return result.metafile;
 }

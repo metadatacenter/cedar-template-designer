@@ -1,3 +1,6 @@
+// The Keycloak adapter is keycloak-js from npm, which stage-host copies beside host.mjs.
+import Keycloak from '/host/keycloak/keycloak.js';
+
 function getCedarAuthUrl() {
   var configuredUrl = window.cedarAuthUrl;
   if (configuredUrl) {
@@ -16,7 +19,7 @@ function getCedarAuthUrl() {
 
 function KeycloakUserHandler() {
 
-  const keycloak = Keycloak({
+  const keycloak = new Keycloak({
     "realm"   : "CEDAR",
     "url"     : getCedarAuthUrl(),
     "clientId": "cedar-angular-app"
@@ -70,3 +73,5 @@ function KeycloakUserHandler() {
     });
   };
 }
+
+window.KeycloakUserHandler = KeycloakUserHandler;

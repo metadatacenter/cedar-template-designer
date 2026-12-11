@@ -52,8 +52,7 @@
     <p id="version-explanation" data-i18n="Version.Explanation">The existing template will be published and your changes saved as a new draft. Existing metadata stays with the original template.</p>
     <form method="dialog"><button class="cedar-secondary-action" value="discard" data-i18n="Version.Discard">Discard changes</button><button class="cedar-secondary-action" value="cancel" data-i18n="Version.KeepEditing">Keep editing</button><button class="cedar-secondary-action" value="confirm" data-i18n="Version.CreateDraft">Create new draft</button></form>
   </dialog>
-  <script src="scripts/keycloak/keycloak.min.js"></script>
-  <script src="scripts/handlers/KeycloakUserHandler.js"></script>
+  <script type="module" src="scripts/handlers/KeycloakUserHandler.js"></script>
   <script type="module">
     const version = encodeURIComponent(window.cedarCacheControl || 'local');
     const script = window.cedarHostAssets?.script || `host/host.mjs?v=${version}`;

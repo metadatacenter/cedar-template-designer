@@ -2,10 +2,14 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const source = await readFile(
+const module = await readFile(
   new URL("../app/scripts/handlers/KeycloakUserHandler.js", import.meta.url),
   "utf8",
 );
+// The handler imports the adapter stage-host copies from keycloak-js. Each test supplies a
+// stand-in for that import, so the handler runs as a script with Keycloak already in scope.
+const adapterImport = "import Keycloak from '/host/keycloak/keycloak.js';\n";
+const source = module.replace(adapterImport, "");
 function setup(window = {
   cedarAuthUrl: "https://auth.example/",
   location: { origin: "https://workspace.example" },
@@ -29,14 +33,21 @@ function setup(window = {
   const context = {
     console: { error: (...args) => calls.errors.push(args) },
     window,
-    Keycloak: (options) => {
+    Keycloak: function (options) {
+      if (!new.target) throw new TypeError("keycloak-js 26 is a class");
       calls.options = options;
       return keycloak;
     },
   };
   vm.runInNewContext(source, context);
-  return { handler: new context.KeycloakUserHandler(), calls, keycloak };
+  return { handler: new context.window.KeycloakUserHandler(), calls, keycloak };
 }
+test("the handler imports keycloak-js from where stage-host puts it", async () => {
+  assert.ok(module.includes(adapterImport));
+  const index = await readFile(new URL("../app/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(index, /scripts\/keycloak\/keycloak\.min\.js/);
+  assert.match(index, /<script type="module" src="scripts\/handlers\/KeycloakUserHandler\.js"><\/script>/);
+});
 test("auth URL trims the slash and silent SSO stays on the host origin", async () => {
   const { handler, calls } = setup();
   let authenticated;

@@ -22,6 +22,7 @@ test('bundles transitive code/maps and ordered styles, and refreshes cache ident
   const read = path => readFile(join(root, 'app', path), 'utf8');
   const first = JSON.parse(await read('host/manifest.json'));
   const script = await read('host/host.mjs'), css = await read('host/host.css');
+  assert.match(await read('host/keycloak/keycloak.js'), /class Keycloak|export default/);
   assert.match(script, /Original/);
   assert.doesNotMatch(script, /\bimport\s/);
   assert.doesNotMatch(css, /@import/);
