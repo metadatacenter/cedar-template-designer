@@ -2,6 +2,7 @@
 @import '../components/fonts.css';
 @import '../components/motion.css';
 @import '../components/custom-properties.css';
+@import '../components/base.css';
 @import '../components/icon-contract.css';
 @import '../components/save-state.css';
 @import '../components/tooltip.css';
@@ -10,7 +11,6 @@
 @import '../components/focus.css';
 :root { font-family: var(--cedar-font-family); color: var(--cedar-text-primary); background: var(--cedar-surface-subtle); }
 body { margin: 0; font-size: var(--cedar-font-size); line-height: var(--cedar-control-line-height-default); }
-strong, b { font-weight: var(--cedar-font-weight-medium); }
 header { display: flex; align-items: center; gap: var(--cedar-space-4); padding: var(--cedar-space-3) var(--cedar-space-4); background: var(--cedar-surface-raised); border-bottom: 1px solid var(--cedar-border-rule); }
 /* The status and Save move to a line of their own only when the whole heading cannot fit beside them, so a narrow
    window still shows the heading. A window too narrow for the heading alone shortens it. */
@@ -78,11 +78,6 @@ dialog form button[value=discard] { margin-inline-end: auto; }
   font-weight: var(--cedar-font-weight-regular);
 }
 #back-icon, #back-icon svg { display: block; width: var(--cedar-icon-size-default); height: var(--cedar-icon-size-default); }
-
-/* Manual field resizing is forbidden; automatic content sizing remains available. */
-textarea {
-  resize: none;
-}
 
 #notices > button { margin: 0 var(--cedar-space-4) var(--cedar-space-2); }
 .draft-actions { display: flex; flex-wrap: wrap; gap: var(--cedar-space-2); }
