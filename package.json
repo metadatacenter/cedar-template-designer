@@ -49,9 +49,9 @@
     "zone.js": "0.16.4"
   },
   "dependencies": {
-    "cedar-embeddable-designer": "npm:@org.metadatacenter/cedar-embeddable-designer@1.0.11-dev.20261216.52d15c0f",
+    "cedar-embeddable-designer": "npm:@org.metadatacenter/cedar-embeddable-designer@1.0.11-dev.20261216.614a3fcf",
     "cedar-embeddable-editor": "npm:@org.metadatacenter/cedar-embeddable-editor@2.0.50-dev.20261216.df4dae4",
-    "cedar-embeddable-term-picker": "npm:@org.metadatacenter/cedar-embeddable-term-picker@1.0.13-dev.20261216.3c1d5524",
+    "cedar-embeddable-term-picker": "npm:@org.metadatacenter/cedar-embeddable-term-picker@1.0.13-dev.20261216.2e7952c2",
     "cedar-model-typescript-library": "npm:@org.metadatacenter/cedar-model-typescript-library@1.0.39-dev.20261216.8600b1c",
     "keycloak-js": "26.2.5"
   },
