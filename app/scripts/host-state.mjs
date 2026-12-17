@@ -28,6 +28,16 @@ export function ownerOnlyRefusal(error) {
   return error?.status === 403 && error.data?.errorKey === 'versioningOnlyByOwner';
 }
 
+/**
+ * Whether the server refused a write because a deployment-level value-constraint feature switch is off.
+ * Nothing was written and rechecking access cannot enable the switch, so keep edits and surface the
+ * server's message instead of entering the "Recheck access" loop.
+ */
+export function featureDisabledRefusal(error) {
+  const reason = error?.data?.errorReasonKey;
+  return error?.status === 403 && (reason === 'bindingWritesDisabled' || reason === 'definitionWritesDisabled');
+}
+
 /** A coordinator given no validator cannot vouch for any payload, so it lets none be saved. */
 const unvalidated = () => { throw new Error(); };
 
@@ -301,9 +311,9 @@ export class DesignerCoordinator {
       ? [412, 428].includes(error.status) : error.status === 409 && error.data?.errorKey === 'nodeAlreadyPresent'));
     const unconfirmed = occupied || Boolean(write && (error.status == null || error.status === 0 ||
       (error.status >= 200 && error.status < 300) || error.status === 408 || error.status >= 500));
-    const ownerOnly = ownerOnlyRefusal(error);
-    if (unconfirmed || (!ownerOnly && [401, 403, 404, 409, 412, 428].includes(error.status))) this.reloadRequired = true;
-    const accessRefused = !ownerOnly && [401, 403].includes(error.status);
+    const policyRefusal = ownerOnlyRefusal(error) || featureDisabledRefusal(error);
+    if (unconfirmed || (!policyRefusal && [401, 403, 404, 409, 412, 428].includes(error.status))) this.reloadRequired = true;
+    const accessRefused = !policyRefusal && [401, 403].includes(error.status);
     if ((unconfirmed && !attempt.write.createsIdentity || accessRefused) && this.stored && this.etag) {
       this.#pendingUpdate = {attempt, opened: JsonSourcePolicy.clone(this.stored),
         submitted: JsonSourcePolicy.clone(attempt.write?.body ?? attempt.artifact), etag: this.etag, purpose: accessRefused ? 'access' : 'save'};

@@ -1,7 +1,7 @@
 import {saveArtifact} from './helpers/validation.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BackendError, routeFor, workspaceReturn, canEdit, createBackend, storageArtifact, childSource, useDeploymentApi, openingMessage, saveMessage } from '../app/scripts/host-core.mjs';
+import { BackendError, DesignerCoordinator, routeFor, workspaceReturn, canEdit, createBackend, storageArtifact, childSource, useDeploymentApi, openingMessage, saveMessage } from '../app/scripts/host-core.mjs';
 import { t } from '../app/scripts/i18n.mjs';
 const base = 'https://resource.example';
 // A create or new version mints its identity on the deployment's base.
@@ -236,4 +236,21 @@ test('a save failure is described by what failed', () => {
   // A server message keeps its own words, without the space around it, and ends as a sentence.
   assert.equal(saveMessage(new BackendError(400, { message: ' Invalid. Folder identifier ' })),
     t('Error.RequestFailed', { status: 400, detail: `Invalid. Folder identifier. ${t('Error.EditsKept')}` }));
+  // Value-constraint feature switches keep the server message and do not trigger a reload/access loop.
+  const disabled = new BackendError(403, {
+    errorReasonKey: 'bindingWritesDisabled',
+    message: 'Value-constraint binding writes are disabled on this deployment.',
+  });
+  assert.match(saveMessage(disabled), /binding writes are disabled/);
+  const coordinator = new DesignerCoordinator(() => ({ valid: true, issues: [] }));
+  const designer = {
+    currentArtifact: structuredClone(artifact),
+    validationReport: { canSave: true, issues: [] },
+    validate: () => ({ canSave: true, issues: [] }),
+  };
+  coordinator.loaded({ artifact, etag: '"rev-1"', writable: true });
+  const attempt = coordinator.beginSave(designer);
+  coordinator.failed(disabled, attempt);
+  assert.equal(coordinator.reloadRequired, false);
+  assert.equal(coordinator.canRecheckAccess, false);
 });

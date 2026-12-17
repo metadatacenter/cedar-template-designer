@@ -2,7 +2,7 @@ import { JsonSourcePolicy, TextPolicy, parseJson } from './json-policy.mjs';
 import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity } from './resource-address.mjs';
 export { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity };
 import { t } from './i18n.mjs';
-import { DesignerCoordinator, ownerOnlyRefusal } from './host-state.mjs';
+import { DesignerCoordinator, featureDisabledRefusal, ownerOnlyRefusal } from './host-state.mjs';
 export { DesignerCoordinator };
 
 /** Angular registers CED asynchronously after its script has loaded. Bound that wait. */
@@ -61,6 +61,7 @@ export class BackendError extends Error {
       status === 412 ? t('Error.Conflict') :
       status === 401 ? t('Error.SessionExpired') :
       ownerOnlyRefusal({ status, data }) ? t('Error.VersioningOnlyByOwner') :
+      featureDisabledRefusal({ status, data }) ? null :
       status === 403 ? t('Error.Forbidden') : null;
     const serverMessage = named === null ? data?.message || data?.errorMessage : undefined;
     super(named ?? t('Error.RequestFailed', { status, detail: serverMessage || t('Error.EditsKept') }));
