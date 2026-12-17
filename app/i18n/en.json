@@ -7,10 +7,12 @@
     "Workspace": "Workspace",
     "Save": "Save",
     "SaveBlocked": "Cannot save until errors are fixed",
+    "CreateNewVersion": "Create new version",
     "Title": {
       "template": "Template Designer",
       "element": "Element Designer",
-      "field": "Field Designer"
+      "field": "Field Designer",
+      "valueConstraint": "Value Constraint Designer"
     },
     "Reload": "Reload designer",
     "DiscardAndReopen": "Discard changes and reopen",
@@ -48,7 +50,8 @@
     "SaveConfirmed": "Your last save was stored. Changes made since then are still here.",
     "SaveUnchanged": "Your last save was not stored. Save again to store your changes.",
     "CheckingAccess": "Checking access…",
-    "AccessRestored": "Access is restored and the stored version is unchanged. Your edits have been kept; you can save again."
+    "AccessRestored": "Access is restored and the stored version is unchanged. Your edits have been kept; you can save again.",
+    "CreatingNewVersion": "Creating a new draft version…"
   },
   "Version": {
     "Title": "Create a new template version?",
@@ -65,7 +68,7 @@
     "ExistingInstancesOfVersion": "Existing metadata instances use this template (version {{version}} draft). These changes require a new version."
   },
   "Error": {
-    "UnknownRoute": "Unknown designer route. Open a template, element or field from Workspace.",
+    "UnknownRoute": "Unknown designer route. Open a template, element, field or value constraint from Workspace.",
     "InvalidWorkspaceUrl": "Invalid Workspace URL in frontend configuration.",
     "Conflict": "This artifact changed since you opened it. Your edits have been kept; reopen the latest version before saving.",
     "SessionExpired": "Your session has expired. Sign in again before saving.",
@@ -78,7 +81,8 @@
     "NameRequired": {
       "template": "Enter a template name before saving.",
       "element": "Enter an element name before saving.",
-      "field": "Enter a field name before saving."
+      "field": "Enter a field name before saving.",
+      "valueConstraint": "Enter a value constraint name before saving."
     },
     "NoFolder": "No destination folder is available. Open Create from a Workspace folder.",
     "NoValidator": "The server did not provide a version validator. Reopen this artifact before saving.",
@@ -87,8 +91,10 @@
     "ConfigurationLoad": "Frontend configuration could not be loaded.",
     "SignIn": "Sign-in could not be initialized. Reload to try again.",
     "MissingFieldDesigner": "This Designer bundle does not include CEFD. Stage a current CED bundle and reload.",
+    "MissingValueConstraintDesigner": "This Designer bundle does not include the value-constraint designer. Stage a current CED bundle and reload.",
     "OutdatedBundle": "The local CED bundle is out of date. Rebuild CED and restart Designer.",
     "InvalidChildren": "The repository returned an incomplete child list. Please retry.",
+    "InvalidValueConstraints": "The repository returned an incomplete value-constraint list. Please retry.",
     "InvalidImpact": "The server did not provide a valid update assessment. Your changes have been kept.",
     "InvalidValidation": "The server did not provide a complete validation report.",
     "ValidationFailed": "The document did not pass server validation.",

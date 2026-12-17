@@ -5,14 +5,14 @@ document.getElementById('back-icon').innerHTML = iconSvg('back');
 document.getElementById('version-icon').innerHTML = iconSvg('new-record');
 const version = encodeURIComponent(window.cedarCacheControl || 'local');
 // The production host is bundled; these imports share one translation/state instance.
-import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, routeFor, workspaceReturn, canEdit, canCreate, createBackend, openingMessage, saveMessage, childSource, saveArtifact, DesignerCoordinator, waitForDesigner } from './host-core.mjs';
+import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, routeFor, nextDraftVersion, workspaceReturn, canEdit, canCreate, createBackend, openingMessage, saveMessage, childSource, valueConstraintSource, saveArtifact, DesignerCoordinator, waitForDesigner } from './host-core.mjs';
 import { DesignerDraftStore, draftScope, discardable } from './host-draft.mjs';
 import { DesignerPreferenceStore, preferenceScope } from './host-preferences.mjs';
 import { reusableSource, ReusableJournal } from './reusable-artifacts.mjs';
 import { t, counted, detectLanguage, setLanguage, localizeDocument } from './i18n.mjs';
 const language = setLanguage(detectLanguage(navigator.languages));
 localizeDocument(document);
-const ui = Object.fromEntries(['back', 'save', 'save-help', 'title', 'state', 'message', 'editor', 'version-dialog', 'version-message', 'version-explanation', 'reload', 'check-save', 'recheck-access', 'server-issues', 'server-issues-title', 'server-issues-list', 'draft-offer', 'draft-offer-text', 'restore-draft', 'discard-draft', 'draft-storage-error', 'sign-in-again'].map(id => [id, document.getElementById(id)]));
+const ui = Object.fromEntries(['back', 'save', 'create-version', 'save-help', 'title', 'state', 'message', 'editor', 'version-dialog', 'version-message', 'version-explanation', 'reload', 'check-save', 'recheck-access', 'server-issues', 'server-issues-title', 'server-issues-list', 'draft-offer', 'draft-offer-text', 'restore-draft', 'discard-draft', 'draft-storage-error', 'sign-in-again'].map(id => [id, document.getElementById(id)]));
 // Payloads are checked with the meta-schema validator the designer carries, chosen once it is connected.
 let validateArtifact;
 const validatePayload = artifact => validateArtifact(artifact);
@@ -151,6 +151,10 @@ function update() {
     designer.validationFindings = report.server.map(({location, message, severity}) => ({location: location || '', message, severity}));
   }
   ui.save.disabled = !report.canSave || Boolean(offeredDraft);
+  if (ui['create-version']) {
+    ui['create-version'].hidden = !(route?.kind === 'value-constraint' && readOnlyReason === 'published' && state.ready && !state.loadFailed);
+    ui['create-version'].disabled = state.saving || state.checking;
+  }
   ui['draft-offer'].hidden = !offeredDraft;
   // An artifact never saved has no stored version to go back to, so its offer says discarding starts again.
   localize(ui['draft-offer-text'], route?.id ? 'Draft.Offer' : 'Draft.OfferNew');
@@ -374,6 +378,27 @@ function confirmVersion(impact) {
     dialog.showModal();
   });
 }
+ui['create-version']?.addEventListener('click', async () => {
+  if (!route?.id || route.kind !== 'value-constraint' || state.saving || state.checking) return;
+  ui['create-version'].disabled = true;
+  message(t('Message.CreatingNewVersion'));
+  try {
+    const version = nextDraftVersion(state.stored?.['pav:version']);
+    const { data } = await request(`${config.resourceRestAPI}/command/create-draft-artifact`, {
+      method: 'POST',
+      body: { '@id': route.id, version, propagatePermissions: true },
+    });
+    const newId = data?.['@id'];
+    if (typeof newId !== 'string' || TextPolicy.isBlank(newId)) throw new Error(t('Error.InvalidArtifact'));
+    const nextUrl = new URL(`/value-constraints/edit/${encodeURIComponent(resourcePathId(newId))}`, location.origin);
+    if (folderId) nextUrl.searchParams.set('folderId', folderId);
+    leaving = true;
+    location.assign(nextUrl.href);
+  } catch (error) {
+    message(saveMessage(error), true);
+    update();
+  }
+});
 ui.save.addEventListener('click', async () => {
   let attempt;
   try {
@@ -383,6 +408,7 @@ ui.save.addEventListener('click', async () => {
     update(); message(t('State.Saving'));
     const result = await saveArtifact({ request, base: config.resourceRestAPI, route,
       artifact: attempt.artifact, etag: state.etag, folderId, confirmVersion,
+      detachBindings: Boolean(designer.hasDetachedBindings),
       // Every attempt of a create or new version reuses one identity until a write under it is confirmed.
       identity: () => state.identity(() => mintIdentity(route.collection)),
       stillCurrent: () => state.matches(attempt, designer), onWrite: write => { attempt.write = write; keepDraft(attempt); } });
@@ -467,7 +493,8 @@ try {
   route = routeFor(location.pathname === '/' ? '/templates/create' : location.pathname);
   // The address says which designer this is, so the heading waits for nothing the page loads. A narrow
   // window shortens the heading with an ellipsis, so its title holds the whole of it.
-  ui.title.textContent = ui.title.title = t(`Header.Title.${route.kind}`);
+  const titleKind = route.kind === 'value-constraint' ? 'valueConstraint' : route.kind;
+  ui.title.textContent = ui.title.title = t(`Header.Title.${titleKind}`);
   config = await readJson(`config/host.json?v=${version}`, 'Error.ConfigurationLoad');
   useDeploymentApi(config.resourceRestAPI);
   const params = new URLSearchParams(location.search);
@@ -496,15 +523,30 @@ try {
       try { offeredDraft = draftStore.read(); } catch { ui['draft-storage-error'].hidden = false; }
     }
     await components;
-    const elementName = route.kind === 'field' ? 'cedar-embeddable-field-designer' : 'cedar-embeddable-designer';
+    const elementName = route.kind === 'field'
+      ? 'cedar-embeddable-field-designer'
+      : route.kind === 'value-constraint'
+        ? 'cedar-embeddable-value-constraint-designer'
+        : 'cedar-embeddable-designer';
     await waitForDesigner(customElements);
-    if (!customElements.get(elementName)) throw new Error(t('Error.MissingFieldDesigner'));
+    if (!customElements.get(elementName)) {
+      throw new Error(t(route.kind === 'value-constraint' ? 'Error.MissingValueConstraintDesigner' : 'Error.MissingFieldDesigner'));
+    }
     designer = document.createElement(elementName);
     // CED reads the host's language before it renders. A CED build without the property ignores it.
     designer.language = language;
     // Suppress authoring UI (including the field chooser) until loading and permissions finish.
     designer.readOnly = true;
     designer.config = { terminologyBaseUrl: config.terminologyBaseUrl, bridgeBaseUrl: config.bridgeBaseUrl };
+    if (route.kind !== 'value-constraint') {
+      designer.valueConstraintSource = valueConstraintSource(request, config.resourceRestAPI, {
+        open: id => {
+          const address = new URL(`/value-constraints/edit/${encodeURIComponent(resourcePathId(id))}`, location.origin);
+          if (folderId) address.searchParams.set('folderId', folderId);
+          window.open(address.href, '_blank', 'noopener,noreferrer');
+        },
+      });
+    }
     designer.childSource = { ...childSource(request, config.resourceRestAPI),
       ...reusableSource(request, config.resourceRestAPI, {
         context: () => ({ route, etag: state.etag, writable: state.ready && state.writable && !state.saving && !state.reloadRequired,
@@ -557,7 +599,7 @@ try {
     } else {
       if (!folderId) throw new Error(t('Error.NoFolder'));
       const {data: folder} = await request(`${config.resourceRestAPI}/folders/${encodeURIComponent(resourcePathId(folderId))}`);
-      designer.newArtifact(route.kind === 'field' ? undefined : route.kind);
+      designer.newArtifact(route.kind === 'field' || route.kind === 'value-constraint' ? undefined : route.kind);
       state.loaded({writable: canCreate(folder)});
       readOnlyReason = state.writable ? null : 'folder';
     }

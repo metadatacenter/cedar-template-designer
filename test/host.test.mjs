@@ -1,7 +1,7 @@
 import {saveArtifact} from './helpers/validation.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BackendError, DesignerCoordinator, routeFor, workspaceReturn, canEdit, createBackend, storageArtifact, childSource, useDeploymentApi, openingMessage, saveMessage } from '../app/scripts/host-core.mjs';
+import { BackendError, DesignerCoordinator, routeFor, nextDraftVersion, workspaceReturn, canEdit, createBackend, storageArtifact, childSource, valueConstraintSource, useDeploymentApi, openingMessage, saveMessage } from '../app/scripts/host-core.mjs';
 import { t } from '../app/scripts/i18n.mjs';
 const base = 'https://resource.example';
 // A create or new version mints its identity on the deployment's base.
@@ -253,4 +253,55 @@ test('a save failure is described by what failed', () => {
   coordinator.failed(disabled, attempt);
   assert.equal(coordinator.reloadRequired, false);
   assert.equal(coordinator.canRecheckAccess, false);
+});
+
+test('value-constraint routes, nextDraftVersion, valueConstraintSource, and detachBindings save work', async () => {
+  assert.deepEqual(routeFor('/value-constraints/create'), {
+    kind: 'value-constraint',
+    collection: 'value-constraints',
+    id: null,
+  });
+  assert.deepEqual(routeFor('/value-constraints/edit/11111111-1111-4111-8111-111111111111'), {
+    kind: 'value-constraint',
+    collection: 'value-constraints',
+    id: '11111111-1111-4111-8111-111111111111',
+  });
+  assert.equal(nextDraftVersion('1.2.3'), '1.2.4');
+  assert.equal(nextDraftVersion(null), '0.0.2');
+
+  const vcId = 'https://repo.example/value-constraints/11111111-1111-4111-8111-111111111111';
+  const calls = [];
+  const fakeReq = async (url, options = {}) => {
+    calls.push({ url, ...options });
+    if (url.includes('/search?')) {
+      return {
+        data: {
+          totalCount: 1,
+          resources: [{ '@id': vcId, 'schema:name': 'Code', resourceType: 'value-constraint', 'pav:version': '1.0.0', 'bibo:status': 'bibo:published' }],
+        },
+      };
+    }
+    if (url.endsWith('/versions')) {
+      return { data: [{ '@id': vcId, 'schema:name': 'Code', 'pav:version': '1.0.0', 'bibo:status': 'bibo:published' }] };
+    }
+    return { data: { '@id': vcId, 'schema:name': 'Code' } };
+  };
+  const src = valueConstraintSource(fakeReq, base);
+  const page = await src.search('code', { signal: new AbortController().signal });
+  assert.equal(page.results.length, 1);
+  assert.equal(page.results[0].id, vcId);
+  const loaded = await src.load(vcId, { version: '1.0.0', signal: new AbortController().signal });
+  assert.equal(loaded['@id'], vcId);
+  assert.ok(calls[1].url.includes('exact_version=1.0.0'));
+  const versions = await src.versions(vcId, { signal: new AbortController().signal });
+  assert.equal(versions.length, 1);
+
+  const h = harness([{ data: { '@id': 'https://repo.example/template-fields/f1' }, etag: '"v2"' }]);
+  await saveArtifact({
+    ...h.options,
+    route: { kind: 'field', collection: 'template-fields', id: 'https://repo.example/template-fields/f1' },
+    artifact: { '@id': 'https://repo.example/template-fields/f1', 'schema:name': 'Detached field' },
+    detachBindings: true,
+  });
+  assert.ok(h.calls[h.calls.length - 1].url.endsWith('?detach_bindings=true'));
 });

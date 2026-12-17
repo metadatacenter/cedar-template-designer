@@ -16,15 +16,21 @@ export function waitForDesigner(registry, timeoutMs = 30000) {
 }
 
 export function routeFor(pathname) {
-  const match = /^\/(templates|elements|fields)\/(create|edit)(?:\/(.+))?\/?$/.exec(pathname);
+  const match = /^\/(templates|elements|fields|value-constraints)\/(create|edit)(?:\/(.+))?\/?$/.exec(pathname);
   if (!match || (match[2] === 'edit' && !match[3]) || (match[2] === 'create' && match[3])) {
     throw new Error(t('Error.UnknownRoute'));
   }
   return {
-    kind: { templates: 'template', elements: 'element', fields: 'field' }[match[1]],
-    collection: { templates: 'templates', elements: 'template-elements', fields: 'template-fields' }[match[1]],
+    kind: { templates: 'template', elements: 'element', fields: 'field', 'value-constraints': 'value-constraint' }[match[1]],
+    collection: { templates: 'templates', elements: 'template-elements', fields: 'template-fields', 'value-constraints': 'value-constraints' }[match[1]],
     id: match[3] ? decodeURIComponent(match[3]).replace(/^(https?):\/(?!\/)/, '$1://') : null,
   };
+}
+
+export function nextDraftVersion(currentVersion) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(currentVersion ?? '').trim());
+  if (!match) return '0.0.2';
+  return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
 }
 
 export function workspaceReturn(base, requested, folderId) {
@@ -177,6 +183,62 @@ export function childSource(request, base) {
   };
 }
 
+export function valueConstraintSource(request, base, { open } = {}) {
+  return {
+    async search(query, { signal, cursor = '0' }) {
+      const offset = Number(cursor);
+      if (!Number.isSafeInteger(offset) || offset < 0) throw new Error(t('Error.InvalidSearchCursor'));
+      const params = new URLSearchParams({
+        q: query,
+        resource_types: 'value-constraint',
+        publication_status: 'bibo:published',
+        limit: '25',
+        offset: String(offset),
+      });
+      const { data } = await request(`${base}/search?${params}`, { signal });
+      const rows = data?.resources;
+      if (!Array.isArray(rows) || !Number.isSafeInteger(data.totalCount) || data.totalCount < rows.length) {
+        throw new Error(t('Error.InvalidValueConstraints'));
+      }
+      const results = rows
+        .filter(row => row && typeof row['@id'] === 'string' && !TextPolicy.isBlank(row['@id']) &&
+          row.resourceType === 'value-constraint' && row['bibo:status'] === 'bibo:published')
+        .map(row => ({
+          id: row['@id'],
+          name: row['schema:name'] || row['@id'],
+          description: row['schema:description'] ?? null,
+          version: row['pav:version'] ?? null,
+          status: row['bibo:status'] ?? null,
+          datatype: row.datatype ?? null,
+        }));
+      return {
+        results,
+        ...(rows.length && offset + rows.length < data.totalCount ? { nextCursor: String(offset + rows.length) } : {}),
+      };
+    },
+    async load(id, { version, signal } = {}) {
+      const query = version ? `?exact_version=${encodeURIComponent(version)}` : '';
+      return (await request(`${base}/value-constraints/${encodeURIComponent(resourcePathId(id))}${query}`, { signal })).data;
+    },
+    async versions(id, { signal } = {}) {
+      try {
+        const { data } = await request(`${base}/value-constraints/${encodeURIComponent(resourcePathId(id))}/versions`, { signal });
+        const list = Array.isArray(data) ? data : Array.isArray(data?.versions) ? data.versions : [];
+        return list.map(row => ({
+          id: row['@id'] || row.id,
+          name: row['schema:name'] || row.name || '',
+          version: row['pav:version'] ?? row.version ?? null,
+          publicationStatus: row['bibo:status'] ?? row.publicationStatus ?? null,
+        }));
+      } catch (error) {
+        if (error instanceof BackendError && (error.status === 403 || error.status === 404)) return null;
+        throw error;
+      }
+    },
+    ...(open ? { open } : {}),
+  };
+}
+
 /** Storage requires explicit empty provenance on new artifacts; the server owns its values. */
 export function storageArtifact(source, creating = false) {
   const result = JsonSourcePolicy.clone(source);
@@ -205,11 +267,12 @@ export function storageArtifact(source, creating = false) {
  * and a retry under it cannot store a second artifact. While the deployment's base is unknown there is
  * none, and the server mints the identity instead.
  */
-export async function saveArtifact({ request, base, route, artifact, etag, folderId, confirmVersion, stillCurrent = () => true, onWrite = () => {},
+export async function saveArtifact({ request, base, route, artifact, etag, folderId, confirmVersion, detachBindings = false, stillCurrent = () => true, onWrite = () => {},
   identity = () => mintIdentity(route.collection) }) {
   const name = artifact?.['schema:name'];
   if (typeof name !== 'string' || TextPolicy.isBlank(name)) {
-    throw new Error(t(`Error.NameRequired.${route.kind}`));
+    const keyKind = route.kind === 'value-constraint' ? 'valueConstraint' : route.kind;
+    throw new Error(t(`Error.NameRequired.${keyKind}`));
   }
   artifact = storageArtifact(artifact, !route.id);
   const url = `${base}/${route.collection}`;
@@ -277,5 +340,6 @@ export async function saveArtifact({ request, base, route, artifact, etag, folde
       return write(`${base}/template-drafts/${encodedId}`, { method: 'POST', body: artifact, etag, envelope }, 'version', draft);
     }
   }
-  return write(`${url}/${encodedId}`, { method: 'PUT', body: artifact, etag });
+  const detachQuery = detachBindings && route.kind !== 'value-constraint' ? '?detach_bindings=true' : '';
+  return write(`${url}/${encodedId}${detachQuery}`, { method: 'PUT', body: artifact, etag });
 }

@@ -1,4 +1,4 @@
-const COLLECTIONS = 'folders|templates|template-elements|template-fields|template-instances';
+const COLLECTIONS = 'folders|templates|template-elements|template-fields|template-instances|value-constraints';
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 const TYPED = new RegExp(`^(${COLLECTIONS})/(${UUID})$`);
 
