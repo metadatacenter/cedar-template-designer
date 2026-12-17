@@ -128,7 +128,6 @@ test('opens and keeps working when the browser refuses to store preferences', as
 
   await expect(page.locator('#state')).toHaveText(text('en', 'State.Unmodified'));
   await expect(page.locator('#message')).toHaveText('');
-  await expect(page.locator('#draft-storage-error')).toBeHidden();
   expect(errors).toEqual([]);
 });
 

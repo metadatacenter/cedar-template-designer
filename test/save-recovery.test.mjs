@@ -123,9 +123,3 @@ test('a recheck of refused access never takes another revision for the save, eve
   assert.equal(state.checked(check,latest(),true),'changed');state.finishCheck(check);
   assert.equal(state.etag,pending.etag);assert.equal(state.report(designer).canSave,false);
 });
-test('a status check begun before a journal was restored settles nothing',()=>{
-  const{state}=setup(),check=state.beginCheck(),journal=JSON.parse(JSON.stringify(state.captureRecovery()));
-  state.restoreRecovery(journal);
-  assert.equal(state.checked(check,latest(),true),'obsolete');
-  assert.equal(state.etag,pending.etag);assert.equal(state.canCheckSave,true);
-});

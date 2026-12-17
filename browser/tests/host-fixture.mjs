@@ -97,8 +97,6 @@ export async function host(page, kind='template', mode='edit', allowed=true, ini
         ${state.designerValidates !== false ? 'validateArtifact(){window.__designerValidations=(window.__designerValidations??0)+1;return {canSave:true,structurallyValid:true,isValid:true,findings:[]}}' : ''}
         get isDirty(){return JSON.stringify(this.currentArtifact)!==this.baseline}
         loadArtifact(value,options){if(!options?.preserveView)this.viewState={};if(value.unreadable)throw new Error('Child schema uses a reserved instance property name at /properties/@foo/');this.currentArtifact=structuredClone(value);this.baseline=JSON.stringify(value)}
-        captureDraft(){return {format:'cedar-designer-draft',version:1,kind:'template',state:JSON.stringify({artifact:this.currentArtifact,baseline:this.baseline,report:this.report})}}
-        restoreDraft(value){const data=JSON.parse(value.state);this.currentArtifact=data.artifact;this.baseline=data.baseline;this.report=data.report}
         newArtifact(){this.loadArtifact({'schema:name':''});this.report={valid:false,canSave:false,issues:[{setting:'name',shown:false,severity:'error'}]}}
       }
       setTimeout(()=>{
@@ -111,7 +109,6 @@ export async function host(page, kind='template', mode='edit', allowed=true, ini
           get readOnly(){return this.#readOnly}set readOnly(value){this.#readOnly=value;this.chooser()}
           newArtifact(){super.newArtifact();this.choosing=true;this.chooser()}
           loadArtifact(value,options){super.loadArtifact(value,options);this.choosing=false;this.chooser()}
-          restoreDraft(value){super.restoreDraft(value);this.choosing=false;this.chooser()}
           chooser(){
             const open=this.choosing&&!this.#readOnly;let dialog=this.querySelector('.chooser');
             if(open&&!dialog){dialog=document.createElement('div');dialog.className='chooser';dialog.textContent='Choose field';

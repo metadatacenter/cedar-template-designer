@@ -17,7 +17,8 @@
     "Reload": "Tervező újratöltése",
     "DiscardAndReopen": "Módosítások elvetése és újranyitás",
     "CheckSave": "Ellenőrizze, megtörtént-e a mentés",
-    "RecheckAccess": "Hozzáférés újraellenőrzése"
+    "RecheckAccess": "Hozzáférés újraellenőrzése",
+    "SignInAgain": "Újbóli bejelentkezés"
   },
   "State": {
     "Saving": "Mentés…",
@@ -34,10 +35,8 @@
     "ChangesKept": "Nincs mentve. A módosításai a tervezőben maradtak.",
     "ChangesDiscarded": "Nincs mentve. A módosításait elvetette.",
     "ReadOnly": "Nincs jogosultsága az artefaktum szerkesztéséhez. Kérjen szerkesztési hozzáférést a tulajdonosától, majd válassza a Hozzáférés újraellenőrzése lehetőséget.",
-    "ReadOnlyAskOwner": "Nincs jogosultsága az artefaktum szerkesztéséhez. Kérjen szerkesztési hozzáférést a tulajdonosától.",
     "ReadOnlyPublished": "Ez az artefaktum közzé van téve, ezért csak olvasható. Ha új verzióját szeretné szerkeszteni, hozzon létre egy vázlatot a Munkaterületen.",
     "ReadOnlyFolder": "Nincs jogosultsága artefaktum létrehozásához ebben a mappában. Kérjen hozzáférést a tulajdonosától, majd válassza a Hozzáférés újraellenőrzése lehetőséget.",
-    "ReadOnlyFolderAskOwner": "Nincs jogosultsága artefaktum létrehozásához ebben a mappában. Kérjen hozzáférést a tulajdonosától.",
     "ConfirmDiscard": "Elveti a nem mentett módosításait, és visszatér a Munkaterületre?",
     "ConfirmReload": "Elveti a nem mentett módosításokat, és újratölti az artefaktum legújabb változatát?",
     "ServerFindings": "Mentés ellenőrzése: {{count}} megállapítás",
@@ -121,20 +120,5 @@
     "AccessUnavailable": "Nem sikerült ellenőrizni a hozzáférést. A szerkesztések megmaradtak. Jelentkezzen be, vagy ellenőrizze a kapcsolatot, majd próbálja újra.",
     "ReusableUnconfirmed": "Az újrafelhasználható elem mentése nem volt ellenőrizhető. A módosítások megmaradtak. Ismételje meg a műveletet ugyanannak a mentett azonosítónak az ellenőrzéséhez.",
     "ValidationTimedOut": "Az ellenőrzés nem fejeződött be időben. Próbálja meg újra a mentést."
-  },
-  "Draft": {
-    "StorageError": "A böngésző nem tudta megőrizni a nem mentett módosításokat. Az elvesztésük elkerülése érdekében tartsa nyitva ezt az oldalt.",
-    "Offer": "Ebben a lapban az újratöltés előtti, nem mentett módosítások találhatók. A folytatáshoz állítsa vissza őket, vagy vesse el őket, és dolgozzon a tárolt változattal.",
-    "OfferNew": "Ebben a lapban az újratöltés előtti, nem mentett módosítások találhatók. A folytatáshoz állítsa vissza őket, vagy vesse el őket, és kezdje újra.",
-    "Restore": "Módosítások visszaállítása",
-    "Discard": "Módosítások elvetése",
-    "Restored": "A módosítások visszaállítása sikerült.",
-    "RestoredCheckSave": "A módosítások visszaállítása sikerült. Újabb mentés előtt használja az „Ellenőrizze, megtörtént-e a mentés” gombot.",
-    "RestoredRecheckAccess": "A módosítások visszaállítása sikerült. Újabb mentés előtt használja a „Hozzáférés újraellenőrzése” vagy az „Újbóli bejelentkezés” gombot.",
-    "RestoredSignIn": "A módosítások visszaállítása sikerült. Újabb mentés előtt használja az „Újbóli bejelentkezés” gombot.",
-    "RestoredBlocked": "A módosítások visszaállítása sikerült. A mentés továbbra is le van tiltva.",
-    "Invalid": "Ezek a módosítások itt nem állíthatók vissza. Használja ugyanazt a fiókot, telepítést és erőforrást.",
-    "UnknownCreate": "Az előző létrehozási vagy verzióművelet eredménye ismeretlen. Elvetés előtt állítsa vissza a módosításokat, és használja az „Ellenőrizze, megtörtént-e a mentés” gombot.",
-    "SignInAgain": "Újbóli bejelentkezés"
   }
 }

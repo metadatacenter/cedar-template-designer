@@ -214,7 +214,6 @@ test('a lost create that is absent permits Save again under the same identity', 
   assert.equal(state.stored, undefined);
   assert.ok(state.beginSave(designer));
   assert.equal(state.identity(() => assert.fail('a second identity was minted')), id);
-  assert.equal(JSON.parse(JSON.stringify(state.captureRecovery())).identity, id);
 });
 
 for (const [label, reads, result] of [
@@ -235,35 +234,13 @@ for (const [label, reads, result] of [
 // baseline of the designer's: the artifact must be reloaded before another save.
 for (const status of [412, 428]) test(`a create refused as occupied (${status}) adopts its identity and needs a reload before another save`, () => {
   const {state, designer, body} = lost('create', status);
-  // The refusal survives a reload in the journal.
-  const journal = JSON.parse(JSON.stringify(state.captureRecovery()));
-  assert.equal(journal.creation.occupied, true);
-  const restored = new DesignerCoordinator(acceptPayload); restored.loaded({writable: true}); restored.restoreRecovery(journal);
-  for (const coordinator of [state, restored]) {
-    const created = {data: stored(body, {'schema:name': 'Stored by an earlier attempt'}), etag: '"1"'};
-    assert.equal(settle(coordinator, {created, writable: true}), 'adopted');
-    assert.equal(coordinator.uncertainCreation, false); assert.equal(coordinator.canCheckSave, false);
-    assert.deepEqual(coordinator.stored, created.data); assert.equal(coordinator.etag, '"1"');
-    assert.equal(coordinator.reloadRequired, true);
-    assert.equal(coordinator.beginSave(designer), null);
-    // The designer's content stays unsaved, and its journal restores without an access recheck that could re-enable Save.
-    assert.equal(coordinator.dirty(designer), true);
-    const again = new DesignerCoordinator(acceptPayload); again.loaded({artifact: created.data, etag: '"1"', writable: true});
-    again.restoreRecovery(JSON.parse(JSON.stringify(coordinator.captureRecovery())));
-    assert.equal(again.reloadRequired, true); assert.equal(again.canRecheckAccess, false); assert.equal(again.canCheckSave, false);
-    assert.equal(again.beginSave(designer), null);
-  }
-});
-
-test('only a create refused as occupied is journaled as occupied', () => {
-  assert.equal(lost('create').state.captureRecovery().creation.occupied, undefined);
-  const occupied = JSON.parse(JSON.stringify(lost('create', 428).state.captureRecovery()));
-  const version = JSON.parse(JSON.stringify(lost('version').state.captureRecovery()));
-  assert.equal(version.creation.occupied, undefined);
-  // Each journal restores as written, so a refusal below is the altered field's.
-  for (const journal of [occupied, version]) new DesignerCoordinator(acceptPayload).restoreRecovery(journal);
-  for (const value of [false, 'yes', null]) assert.throws(() => new DesignerCoordinator(acceptPayload).restoreRecovery({...occupied, creation: {...occupied.creation, occupied: value}}));
-  assert.throws(() => new DesignerCoordinator(acceptPayload).restoreRecovery({...version, creation: {...version.creation, occupied: true}}));
+  const created = {data: stored(body, {'schema:name': 'Stored by an earlier attempt'}), etag: '"1"'};
+  assert.equal(settle(state, {created, writable: true}), 'adopted');
+  assert.equal(state.uncertainCreation, false); assert.equal(state.canCheckSave, false);
+  assert.deepEqual(state.stored, created.data); assert.equal(state.etag, '"1"');
+  assert.equal(state.reloadRequired, true);
+  assert.equal(state.beginSave(designer), null);
+  assert.equal(state.dirty(designer), true);
 });
 
 const draftOf = (body, id, extra = {}) => stored(body, {'@id': id, 'pav:version': '0.0.2', 'bibo:status': 'bibo:draft',
@@ -485,7 +462,7 @@ test('a create refused as occupied whose identity holds what it sent is adopted,
 test('an outcome read on a check that is no longer current settles nothing', () => {
   const {state, body} = lost('create');
   const check = state.beginCheck();
-  state.restoreRecovery(JSON.parse(JSON.stringify(state.captureRecovery())));
+  state.dispose();
   assert.equal(state.settleCreation(check, {created: {data: stored(body, {}), etag: '"1"'}, writable: true}), 'obsolete');
   assert.equal(state.uncertainCreation, true); assert.equal(state.stored, undefined);
 });
@@ -541,20 +518,17 @@ test('a designer report lists only well-formed superseded shapes', () => {
   const shape = {location: '/properties/Old', code: 'legacy'};
   assert.deepEqual(supersededShapes({superseded: [null, 'text', ['/x'], {location: '/a', code: 1}, shape]}), [shape]);
 });
-// An assessed release is retained for Save and recovery exactly once, with the projection the designer holds of it.
-test('an assessed release is retained once, beside its projection, and nothing else is retained', () => {
+// An assessed release is retained for Save once, and a conflicting revision for the same identity is refused.
+test('an assessed release refuses a conflicting replacement for the same identity', () => {
   const release = id => ({'@id': `https://repo.test/template-elements/${id}`, 'schema:name': id, 'bibo:status': 'bibo:published'});
   const document = {'@id': 'urn:t', properties: {First: {type: 'array', items: {...release('first')}}, Second: {...release('second')},
     Draft: {...release('draft'), 'bibo:status': 'bibo:draft'}}};
   const {state} = setup();
-  const retained = () => state.captureRecovery().replacements;
   state.rememberReplacement({...release('draft'), 'bibo:status': 'bibo:draft'}, document);
   state.rememberReplacement(release('absent'), document);
-  assert.deepEqual(retained(), []);
   state.rememberReplacement(release('second'), document);
   state.rememberReplacement(release('first'), document);
   state.rememberReplacement(release('second'), document);
-  assert.deepEqual(retained(), [{artifact: release('second'), projection: release('second')}, {artifact: release('first'), projection: release('first')}]);
   assert.throws(() => state.rememberReplacement({...release('first'), 'schema:name': 'Changed'}, document));
 });
 
@@ -564,15 +538,11 @@ test('a create refused as occupied whose identity then reads as absent may be sa
   assert.equal(state.reloadRequired, false); assert.ok(state.beginSave(designer));
   assert.equal(state.identity(() => assert.fail('a second identity was minted')), id);
 });
-test('a new version refused as occupied is journaled as the version it was, and restores', () => {
+test('a new version refused as occupied stays checkable as a version', () => {
   const state = new DesignerCoordinator(acceptPayload), designer = {currentArtifact: {...OPENED, 'schema:name': 'Submitted'}, validationReport: {canSave: true, issues: []}, validate() {return this.validationReport;}};
   state.loaded({artifact: OPENED, etag: '"opened"', writable: true});
   const attempt = state.beginSave(designer), id = state.identity(() => mintIdentity('templates'));
   attempt.write = {createsIdentity: true, operation: 'version', identity: id, body: {...attempt.artifact, '@id': SOURCE}};
   assert.equal(state.failed(new BackendError(409, {errorKey: 'nodeAlreadyPresent'}), attempt), true); state.finish(attempt);
-  const journal = JSON.parse(JSON.stringify(state.captureRecovery()));
-  assert.equal(journal.creation.occupied, undefined);
-  const restored = new DesignerCoordinator(acceptPayload); restored.loaded({artifact: OPENED, etag: '"opened"', writable: true});
-  restored.restoreRecovery(journal);
-  assert.equal(restored.canCheckSave, true); assert.equal(restored.creation.operation, 'version');
+  assert.equal(state.canCheckSave, true); assert.equal(state.creation.operation, 'version');
 });

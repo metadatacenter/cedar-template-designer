@@ -40,7 +40,7 @@ test('one shared request renders real summaries, preview and editing without rec
   await designer.getByRole('button', { name: /Preview/ }).first().click();
   await expect(designer.locator('app-cee-preview cedar-embeddable-editor')).toBeVisible();
   await expect(designer.locator('app-cee-preview .title-label').first()).toBeVisible();
-  for (const id of ['reload', 'check-save', 'recheck-access', 'draft-offer', 'draft-storage-error']) await expect(page.locator('#' + id)).toBeHidden();
+  for (const id of ['reload', 'check-save', 'recheck-access']) await expect(page.locator('#' + id)).toBeHidden();
   expect(requests.filter(path => path === '/components/cedar-editors.js')).toHaveLength(1);
   for (const path of ['/host/host.mjs', '/host/host.css'])
     expect(requests.filter(request => request === path), path).toHaveLength(1);

@@ -35,17 +35,13 @@ test('checks retained schema content, even when CED reports a clean projection',
   assert.deepEqual(state.report(component).server, report.server);
 });
 
-test('recomputes a retained-payload verdict after a repair and after recovery', () => {
+test('recomputes a retained-payload verdict after a repair', () => {
   const source = artifact(); source['@context']['@language'] = 'a b';
   const {state, component} = coordinator(source);
   assert.equal(state.report(component).canSave, false);
   component.currentArtifact['@context']['@language'] = 'en';
   assert.equal(state.report(component).canSave, true);
-  const restored = new DesignerCoordinator(validate);
-  restored.loaded({artifact: source, writable: true, etag: '"one"'});
-  restored.restoreRecovery(state.captureRecovery());
-  assert.equal(restored.report(component).canSave, true);
-  assert.equal(restored.report(designer(source)).canSave, false);
+  assert.equal(state.report(designer(source)).canSave, false);
 });
 
 test('a prepared save binds both the component snapshot and the merged body', () => {

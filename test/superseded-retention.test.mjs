@@ -158,22 +158,9 @@ test('a designer that reports no list is retained from exactly as before', () =>
   assert.deepEqual(state.beginSave(designer).artifact, stored());
 });
 
-test('the list survives a recovery journal, is refused when malformed, and ends with a confirmed save', () => {
+test('the list ends with a confirmed save', () => {
   const {state, designer} = coordinator(SUPERSEDED);
-  const journal = state.captureRecovery();
-  assert.deepEqual(journal.superseded, SUPERSEDED);
-
-  const restored = new DesignerCoordinator(acceptPayload);
-  restored.loaded({artifact: stored(), projection: opened(), etag: '"opened"', writable: true});
-  restored.restoreRecovery(journal);
-  assert.deepEqual(restored.captureRecovery().superseded, SUPERSEDED);
-  assert.throws(() => new DesignerCoordinator(acceptPayload).restoreRecovery({...journal, superseded: [{location: 3}]}));
-  const older = structuredClone(journal); delete older.superseded;
-  const fromOlder = new DesignerCoordinator(acceptPayload); fromOlder.restoreRecovery(older);
-  assert.deepEqual(fromOlder.captureRecovery().superseded, []);
-
   const attempt = state.beginSave(designer);
   state.committed(attempt, '"saved"');
-  assert.deepEqual(state.captureRecovery().superseded, []);
   assert.deepEqual(refusals(state.stored), []);
 });

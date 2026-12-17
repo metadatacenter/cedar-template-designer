@@ -80,4 +80,3 @@ dialog form button[value=discard] { margin-inline-end: auto; }
 #back-icon, #back-icon svg { display: block; width: var(--cedar-icon-size-default); height: var(--cedar-icon-size-default); }
 
 #notices > button { margin: 0 var(--cedar-space-4) var(--cedar-space-2); }
-.draft-actions { display: flex; flex-wrap: wrap; gap: var(--cedar-space-2); }

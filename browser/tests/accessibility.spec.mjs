@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import {test, expect} from '@playwright/test';
 import {text} from './host-fixture.mjs';
-import {EXCLUDED, states as reached, saveMeets, draftOffer, findingsOpen, versionDialog, modified, readOnly} from './host-states.mjs';
+import {EXCLUDED, states as reached, saveMeets, findingsOpen, versionDialog, modified, readOnly} from './host-states.mjs';
 
 // Automated WCAG checks over the host's own page: its header, notices, recovery controls, findings and
 // version dialog, in each state the host's other browser suites drive. axe decides names, roles, ARIA
@@ -55,7 +55,7 @@ const states = {...reached};
  * The states a narrow window rearranges, scanned again at the width of a phone. The header and the
  * notices beneath it have less room, and the dialog narrows to the window.
  */
-for (const name of ['template edit', 'read only', 'refused save explained', 'server findings open', 'many server findings', 'version dialog', 'save unconfirmed', 'draft offer']) {
+for (const name of ['template edit', 'read only', 'refused save explained', 'server findings open', 'many server findings', 'version dialog', 'save unconfirmed']) {
   const open = states[name];
   states[`narrow ${name}`] = async page => {
     await page.setViewportSize({width: 375, height: 812});
@@ -71,7 +71,6 @@ const controls = {
   'Workspace return': ['template edit', page => page.getByRole('button', {name: 'Workspace', exact: true})],
   Save: [modified, page => page.getByRole('button', {name: 'Save', exact: true})],
   'notice action': [readOnly, page => page.getByRole('button', {name: 'Recheck access', exact: true})],
-  'draft action': [draftOffer, page => page.getByRole('button', {name: 'Restore changes', exact: true})],
   'findings summary': [findingsOpen, page => page.locator('#server-issues summary')],
   'dialog action': [versionDialog, page => page.getByRole('button', {name: 'Create new draft', exact: true})],
 };

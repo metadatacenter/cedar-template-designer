@@ -17,44 +17,6 @@ function artifact(withElement = false) {
   return value;
 }
 
-for (const width of [375, 1440]) {
-  test(`draft recovery communicates blocked editing only while a choice is pending at ${width}`, async ({page}, info) => {
-    await page.setViewportSize({width, height: 1000});
-    await host(page, 'template', 'edit', true, {shared: true, item, loadedArtifact: artifact(true)});
-    const name = page.getByRole('textbox', {name: 'Enter field name', exact: true});
-    const remove = page.getByTitle('Delete field', {exact: true});
-    const grips = page.locator('.field-drag-handle, .element-drag-handle');
-    await expect(grips).toHaveCount(2);
-    await expect(page.locator('#draft-offer')).toBeHidden();
-    await expect(page.locator('#editor')).not.toHaveAttribute('data-draft-pending');
-    await expect(remove).toHaveCSS('opacity', '1');
-    for (const grip of await grips.all()) await expect(grip).toHaveCSS('opacity', '1');
-    await page.screenshot({path: info.outputPath('ordinary-editing.png')});
-    await name.fill('Retained name');
-    page.on('dialog', dialog => dialog.accept());
-    await page.reload();
-    await expect(page.locator('#draft-offer')).toBeVisible();
-    // The offer says the work waits on a choice: restore the changes to continue, or discard them.
-    await expect(page.locator('#draft-offer')).toContainText('Restore them to continue');
-    await expect(page.locator('#editor')).toHaveAttribute('data-draft-pending');
-    await expect.poll(() => remove.evaluate(el => Number(getComputedStyle(el).opacity))).toBeLessThan(1);
-    for (const grip of await grips.all())
-      await expect.poll(() => grip.evaluate(el => Number(getComputedStyle(el).opacity))).toBeLessThan(1);
-    await expect(page.locator('#restore-draft')).toBeEnabled();
-    await expect(page.locator('#restore-draft')).toHaveCSS('opacity', '1');
-    await expect(page.locator('cedar-embeddable-designer')).toHaveAttribute('inert');
-    await page.screenshot({path: info.outputPath('draft-offered.png')});
-    await page.locator('#restore-draft').click();
-    await expect(page.locator('#draft-offer')).toBeHidden();
-    await expect(page.locator('#editor')).not.toHaveAttribute('data-draft-pending');
-    await expect(remove).toHaveCSS('opacity', '1');
-    for (const grip of await grips.all()) await expect(grip).toHaveCSS('opacity', '1');
-    await expect(name).toHaveValue('Retained name');
-    await name.fill('Editing resumed');
-    await expect(name).toHaveValue('Editing resumed');
-  });
-}
-
 for (const language of ['en', 'hu']) {
   test(`server findings identify their inclusion in the real Designer summary (${language})`, async ({page}, info) => {
     await page.setViewportSize({width: 375, height: 667});

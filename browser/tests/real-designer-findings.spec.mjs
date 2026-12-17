@@ -26,15 +26,12 @@ async function description(page, kind) {
   return page.getByPlaceholder(kind === 'field' ? 'Field description' : 'Add description...', {exact: true}).first();
 }
 
-for (const kind of ['template', 'element', 'field']) test(`a restored ${kind} draft offers its server finding as a link to the rejected control`, async ({page}) => {
+for (const kind of ['template', 'element', 'field']) test(`a rejected ${kind} save offers its server finding as a link to the rejected control`, async ({page}) => {
   const server = await host(page, kind, 'edit', true, {designerBundle: BUNDLE, loadedArtifact: artifact(kind), item: ITEM});
   await (await description(page, kind)).fill('Rejected draft');
   server.failure = {status: 400, json: {objects: {validationReport: {errors: [{location: '/schema:description', message: MESSAGE}]}}}};
   await page.locator('#save').click();
   await expect(page.locator('#server-issues')).toBeVisible();
-  page.on('dialog', dialog => dialog.accept());
-  await page.reload();
-  await page.locator('#restore-draft').click();
   const input = await description(page, kind);
   await expect(input).toHaveValue('Rejected draft');
   await page.locator('#server-issues summary').click();

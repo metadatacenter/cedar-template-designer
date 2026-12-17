@@ -146,7 +146,7 @@ performance/browser test alone never replaces the requested baseline.
 
 `browser/tests/accessibility.spec.mjs` checks the host's own page with axe-core in each state
 the other browser specs reach. These include opening and its failures, editing and saving,
-the access and save-status checks, retained drafts, server findings and the version dialog.
+the access and save-status checks, server findings and the version dialog.
 Several are scanned again at a phone's width, and each kind of control the host draws is
 scanned hovered and focused from the keyboard. The scan applies every rule axe-core tags for
 WCAG 2.0, 2.1 and 2.2 at levels A and AA. It also applies Label in Name by name, because
@@ -172,15 +172,6 @@ expansion while receiving the server identity. The coordinator still verifies th
 submitted document is current before adoption. Ordinary loads and explicit reloads
 reset the view.
 
-Unfinished Designer work is retained in this tab's `sessionStorage`, scoped to the
-signed-in account, deployment, artifact kind and identity (or create folder).
-After a reload the host offers to restore it once fresh server reads have finished,
-and a restored draft takes neither permission nor an ETag from what was retained.
-The retained draft keeps the designer's unfinished work and the evidence of
-interrupted writes.
-If the browser cannot retain the draft, the host says so, and the author must keep
-the page open to avoid losing the changes.
-
 The author's CED preferences are kept in the browser's `localStorage`, scoped to the
 deployment and the signed-in account. They therefore outlast the tab and apply to every
 template and element that account opens in this browser. The host stores each value CED
@@ -189,21 +180,18 @@ before it connects the designer. If the browser cannot keep them, the author wor
 CED's defaults and the host says nothing. A CED release without this interface ignores
 the assignment and announces nothing, and the field designer has no preferences.
 
-The host journals immediately before dispatching a write. A create is a PUT under
-an identity the host mints on the deployment's base, and a new version names the
-draft identity it asks for in `draft_id`. The journal keeps that identity and the
-submitted definition, and for a new version also the source template and the ETag
-it was opened with. Every attempt reuses the identity until its outcome is settled.
-When an answer is lost, Save stays blocked through reload and sign-in, and Discard
-is refused. Check whether it saved then reads the identity. If the artifact is stored,
-it opens at its edit address and later edits remain as unsaved changes. If it is
-absent, Save sends the write again under the same identity. Any other answer leaves
-Save blocked, and the check may be repeated. A create whose identity the server
-already holds (412 or 428) is checked the same way. That attempt stored nothing,
-so an artifact found there was stored by an earlier attempt whose content may
-differ. The page moves to its edit address and keeps the designer's content. The
-artifact must be reloaded before the next save. While the deployment's base
-cannot be derived from the resource API, the server mints the identity as before,
-and a lost answer cannot be checked. Update recovery rechecks the stored revision
-and access before permitting another conditional write. Explicit confirmed
-discard clears ordinary drafts. Closing a tab ends automatic retention.
+A create is a PUT under an identity the host mints on the deployment's base, and a new
+version names the draft identity it asks for in `draft_id`. The open page keeps that
+identity and the submitted definition in memory until its outcome is settled. When an
+answer is lost, Save stays blocked while the page remains open. Check whether it saved
+then reads the identity. If the artifact is stored, it opens at its edit address and
+later edits remain as unsaved changes. If it is absent, Save sends the write again under
+the same identity. Any other answer leaves Save blocked, and the check may be repeated.
+A create whose identity the server already holds (412 or 428) is checked the same way.
+That attempt stored nothing, so an artifact found there was stored by an earlier attempt
+whose content may differ. The page moves to its edit address and keeps the designer's
+content. The artifact must be reloaded before the next save. While the deployment's base
+cannot be derived from the resource API, the server mints the identity as before, and a
+lost answer cannot be checked. Update recovery rechecks the stored revision and access
+before permitting another conditional write. Unsaved changes are not retained across page
+reloads.

@@ -173,7 +173,7 @@ test('a replacement definition does not inherit the previous scalar or repeated 
   assert.deepEqual(applyAuthorChanges(repeated,repeated,replacement).properties.Field,replacement.properties.Field);
 });
 
-for (const repeated of [false, true]) test(`an assessed release keeps its wire schema through placement and recovery (${repeated})`, () => {
+for (const repeated of [false, true]) test(`an assessed release keeps its wire schema through placement (${repeated})`, () => {
   const {stored, projection, state, designer} = setup();
   const release = {...structuredClone(stored.properties.Field), '@id': 'released', 'bibo:status': 'bibo:published'};
   release.newOnly = {retained: true};
@@ -183,20 +183,15 @@ for (const repeated of [false, true]) test(`an assessed release keeps its wire s
   state.rememberReplacement(release, designer.currentArtifact);
   const expected = repeated ? {type: 'array', minItems: 2, items: release} : release;
   assert.deepEqual(state.project(designer.currentArtifact).properties.Field, expected);
-  const recovery = JSON.parse(JSON.stringify(state.captureRecovery()));
-  const restored = new DesignerCoordinator(acceptPayload);
-  restored.loaded({artifact: stored, projection, etag: '"opened"', writable: true});
-  restored.restoreRecovery(recovery);
-  assert.deepEqual(restored.project(designer.currentArtifact).properties.Field, expected);
   normalized._valueConstraints.requiredValue = true;
   normalized._ui.hidden = true;
-  const changed = restored.project(designer.currentArtifact).properties.Field;
+  const changed = state.project(designer.currentArtifact).properties.Field;
   const child = changed.items ?? changed;
   assert.deepEqual(child.properties, release.properties);
   assert.equal(child._valueConstraints.requiredValue, true);
   assert.equal(child._valueConstraints.recommendedValue, false);
   assert.equal(child._ui.hidden, true);
   assert.equal(stored.properties.Field['@id'], 'field');
-  assert.throws(() => restored.rememberReplacement({...release, newOnly: {changed: true}}, designer.currentArtifact));
-  assert.deepEqual(restored.project(designer.currentArtifact).properties.Field, changed);
+  assert.throws(() => state.rememberReplacement({...release, newOnly: {changed: true}}, designer.currentArtifact));
+  assert.deepEqual(state.project(designer.currentArtifact).properties.Field, changed);
 });

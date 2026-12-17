@@ -105,7 +105,7 @@ for (const operation of ['create', 'version']) for (const later of [false, true]
   });
 
 for (const operation of ['create', 'version'])
-  test(`a ${operation} absent after a lost answer survives a reload and saves under the same identity`, async ({page}) => {
+  test(`a ${operation} absent after a lost answer settles in place and saves under the same identity`, async ({page}) => {
     const state = await host(page, 'template', operation === 'create' ? 'create' : 'edit', true, operation === 'version' ? {impact: {canBeUpdated: false}, savedId: 'new-draft'} : {});
     const lost = await lose(page, state, {operation, committed: false});
     try {
@@ -114,10 +114,6 @@ for (const operation of ['create', 'version'])
       if (operation === 'version') await page.locator('#version-dialog button[value=confirm]').click();
       await expect(page.locator('#check-save')).toBeVisible();
     } finally { await lost.stop(); }
-    page.on('dialog', dialog => dialog.accept());await page.reload();
-    await expect(page.locator('#draft-offer')).toBeVisible();await expect(page.locator('#check-save')).toBeHidden();
-    await page.locator('#restore-draft').click();
-    await expect(page.locator('#message')).toHaveText(text('en', 'Draft.RestoredCheckSave'));
     await expect(page.locator('#save')).toBeDisabled();await expect(page.locator('#check-save')).toBeVisible();
     await expect(page.locator('#recheck-access')).toBeHidden();
     await page.locator('#check-save').click();
@@ -132,7 +128,7 @@ for (const operation of ['create', 'version'])
     else expect(state.writes[0]).toMatchObject({path: '/api/template-drafts/item', query: {}, draftId: id, etag: '"opened"'});
   });
 
-test('a create whose check is refused for the session offers Sign in again and keeps the identity through it', async ({page}) => {
+test('a create whose check is refused for the session offers Sign in again', async ({page}) => {
   const state = await host(page, 'template', 'create');
   const lost = await lose(page, state, {operation: 'create', committed: false});
   try { await edit(page, 'Submitted');await page.locator('#save').click();await expect(page.locator('#check-save')).toBeVisible(); }
@@ -147,7 +143,6 @@ test('a create whose check is refused for the session offers Sign in again and k
   await expect(page.locator('#save')).toBeDisabled();
   await page.locator('#sign-in-again').click();
   expect(await page.evaluate(() => window.signInCalls)).toBe(1);
-  expect(await page.evaluate(id => Object.values(sessionStorage).some(raw => raw.includes(id)), id)).toBe(true);
   await page.unroute(`**/api/templates/${id.split('/').pop()}`, refuse);
   await page.locator('#check-save').click();
   await expect(page.locator('#message')).toHaveText(text('en', 'Message.ChangesKept'));
@@ -155,34 +150,11 @@ test('a create whose check is refused for the session offers Sign in again and k
   expect(state.writes).toHaveLength(0);
 });
 
-test('a create journaled before identities were sent keeps its guard and offers no check', async ({page}) => {
-  const state = await host(page, 'template', 'create');
-  await edit(page, 'Submitted');state.failure = 'network';
-  await page.locator('#save').click();await expect(page.locator('#check-save')).toBeVisible();
-  // Model a journal an earlier Designer wrote: the same unsettled create, without its identity.
-  await page.evaluate(() => {
-    for (const key of Object.keys(sessionStorage)) {
-      const value = JSON.parse(sessionStorage.getItem(key));
-      delete value.coordinator.identity;delete value.coordinator.creation;
-      sessionStorage.setItem(key, JSON.stringify(value));
-    }
-    Storage.prototype.setItem = () => {};
-  });
-  page.on('dialog', dialog => dialog.accept());await page.reload();
-  await page.locator('#restore-draft').click();
-  await expect(page.locator('#save')).toBeDisabled();
-  await expect(page.locator('#check-save')).toBeHidden();await expect(page.locator('#reload')).toBeHidden();
-  // No recovery control is shown, so the restored notice names none.
-  await expect(page.locator('#recheck-access')).toBeHidden();await expect(page.locator('#sign-in-again')).toBeHidden();
-  await expect(page.locator('#message')).toHaveText(text('en', 'Draft.RestoredBlocked'));
-  expect(state.writes).toHaveLength(1);
-});
-
 // The identity a create sends is this page's own, but what it holds need not be the last attempt. Here the
 // first write is still in flight when the check reads its identity, so Save is offered again; the first write
 // commits once the repeat has been sent, and the answers to both are lost. The check then finds the first
-// attempt, which must not be loaded over the newer work or end its retention.
-test('a create found holding an earlier attempt after a second lost answer keeps the newer work and its draft', async ({page}) => {
+// attempt, which must not be loaded over the newer work.
+test('a create found holding an earlier attempt after a second lost answer keeps the newer work', async ({page}) => {
   const state = await host(page, 'template', 'create');
   const sent = [];
   const handler = async route => {
@@ -212,20 +184,12 @@ test('a create found holding an earlier attempt after a second lost answer keeps
   await expect(page.locator('#save')).toBeDisabled();
   await expect(page.locator('#reload')).toBeVisible();
   await expect(page.locator('#check-save')).toBeHidden();
-  // The newer work stays retained for the reload the page asks for.
-  await expect.poll(() => page.evaluate(() => Object.values(sessionStorage).some(raw => raw.includes('Newer')))).toBe(true);
   expect(sent.map(body => [body['@id'], body['schema:name']])).toEqual([[id, 'Submitted'], [id, 'Newer']]);
 });
 
-// The journal of a create is written before its request is sent, so a lost answer can be settled after a
-// reload. When storage refuses that write, the request is still sent once, the page says the draft could not
-// be kept, and nothing outside the page holds the identity: leaving still asks first, and the lost answer is
-// settled from the open page, under the same identity.
-test('a create whose journal cannot be written settles a lost answer from the open page, under one identity', async ({page}) => {
+test('an unsettled create blocks unload and settles a lost answer from the open page, under one identity', async ({page}) => {
   const state = await host(page, 'template', 'create');
   await edit(page, 'Submitted');
-  await expect(page.locator('#draft-storage-error')).toBeHidden();
-  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('Full'); }; });
   const lost = await lose(page, state, {operation: 'create', committed: false});
   try {
     await page.locator('#save').click();
@@ -233,7 +197,6 @@ test('a create whose journal cannot be written settles a lost answer from the op
   } finally { await lost.stop(); }
   expect(lost.sent).toHaveLength(1);
   const [{id}] = lost.sent;
-  await expect(page.locator('#draft-storage-error')).toBeVisible();
   await expect(page.locator('#check-save')).toBeVisible();
   await expect(page.locator('#reload')).toBeHidden();
   expect(await page.evaluate(() => {

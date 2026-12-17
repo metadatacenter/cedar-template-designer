@@ -72,13 +72,11 @@ for (const operation of ['assessment', 'create', 'update', 'version'])
         assert.equal(attempt.write.identity, id);
         // The identity is reused by the next attempt, whatever the outcome of this one.
         assert.equal(state.identity(() => assert.fail('a second identity was minted')), id);
-        const journal = JSON.parse(JSON.stringify(state.captureRecovery()));
-        assert.equal(journal.identity, id);
-        assert.equal(journal.creation?.id, uncertain ? id : undefined);
-        if (uncertain) assert.deepEqual(journal.creation.submitted, operation === 'version' ? write.options.body.template : write.options.body);
+        assert.equal(state.creation?.id, uncertain ? id : undefined);
+        if (uncertain) assert.deepEqual(state.creation.submitted, operation === 'version' ? write.options.body.template : write.options.body);
         if (uncertain && operation === 'version') {
-          assert.equal(journal.creation.source, 'https://repo.test/templates/item');
-          assert.equal(journal.creation.etag, '"opened"');
+          assert.equal(state.creation.source, 'https://repo.test/templates/item');
+          assert.equal(state.creation.etag, '"opened"');
         }
       }
     });
@@ -144,18 +142,6 @@ for (const [status, errorKey] of VERSIONING_REFUSALS)
     assert.equal(report.server.length, 0);
     assert.deepEqual(state.stored, opened);
     assert.equal(state.dirty(designer), true);
-    // The journal a reload restores from holds the same state, so a restored draft is guarded only after an access refusal.
-    const journal = JSON.parse(JSON.stringify(state.captureRecovery()));
-    assert.equal(journal.uncertainCreation, false);
-    assert.equal(journal.creation, undefined);
-    assert.equal(journal.pending?.purpose, accessRefused ? 'access' : undefined);
-    const restored = new DesignerCoordinator(acceptPayload);
-    restored.loaded({artifact: opened, etag: '"opened"', writable: true});
-    restored.restoreRecovery(journal);
-    assert.equal(restored.reloadRequired, accessRefused);
-    assert.equal(restored.canRecheckAccess, accessRefused);
-    assert.equal(restored.canCheckSave, false);
-    assert.equal(restored.beginSave(designer) === null, accessRefused);
   });
 
 test('a create sent without an identity, as before identities were sent, stays guarded and cannot be checked', async () => {
@@ -174,7 +160,7 @@ test('a create sent without an identity, as before identities were sent, stays g
   assert.equal(state.failed(new BackendError(0), attempt), true);
   assert.equal(state.uncertainCreation, true);
   assert.equal(state.canCheckSave, false);
-  assert.equal(state.captureRecovery().creation, undefined);
+  assert.equal(state.creation, undefined);
 });
 
 // A create's identity is this page's own, so whatever it holds was sent from here, though not necessarily
