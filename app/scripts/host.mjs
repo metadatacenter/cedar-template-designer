@@ -383,10 +383,16 @@ ui['create-version']?.addEventListener('click', async () => {
   ui['create-version'].disabled = true;
   message(t('Message.CreatingNewVersion'));
   try {
-    const version = nextDraftVersion(state.stored?.['pav:version']);
+    const newVersion = nextDraftVersion(state.stored?.['pav:version']);
     const { data } = await request(`${config.resourceRestAPI}/command/create-draft-artifact`, {
       method: 'POST',
-      body: { '@id': route.id, version, propagatePermissions: true },
+      body: {
+        '@id': resourceSelector(route.id),
+        newVersion,
+        folderId: folderId ? resourceSelector(folderId) : null,
+        propagateSharing: true,
+        newFolderName: null,
+      },
     });
     const newId = data?.['@id'];
     if (typeof newId !== 'string' || TextPolicy.isBlank(newId)) throw new Error(t('Error.InvalidArtifact'));
