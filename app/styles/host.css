@@ -43,8 +43,8 @@ header { flex-wrap: wrap; }
 }
 /* Save and the dialog's confirmation take the secondary action's box, filled in the theme colour, and darken to its
    strong variant on hover, as every shared primary action does. */
-#save, #version-dialog button[value=confirm] { background: var(--cedar-color-primary); color: var(--cedar-color-on-primary); border-color: var(--cedar-color-primary); }
-#save:is(:hover, :active):not(:disabled), #version-dialog button[value=confirm]:is(:hover, :active):not(:disabled) { background: var(--cedar-color-primary-strong); border-color: var(--cedar-color-primary-strong); }
+#save, #version-dialog button[value=confirm], #confirm-dialog button[value=confirm] { background: var(--cedar-color-primary); color: var(--cedar-color-on-primary); border-color: var(--cedar-color-primary); }
+#save:is(:hover, :active):not(:disabled), #version-dialog button[value=confirm]:is(:hover, :active):not(:disabled), #confirm-dialog button[value=confirm]:is(:hover, :active):not(:disabled) { background: var(--cedar-color-primary-strong); border-color: var(--cedar-color-primary-strong); }
 button:disabled { opacity: var(--cedar-control-disabled-opacity); cursor: default; }
 #message:empty { display: none; }
 .finding-link { display: block; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; text-align: start; text-decoration: underline; cursor: pointer; }

@@ -67,6 +67,12 @@
     "ExistingInstances": "Existing metadata instances use this template. These changes require a new version.",
     "ExistingInstancesOfVersion": "Existing metadata instances use this template (version {{version}} draft). These changes require a new version."
   },
+  "Confirm": {
+    "DiscardTitle": "Discard unsaved changes?",
+    "ReloadTitle": "Reload latest artifact?",
+    "Discard": "Discard changes",
+    "Reload": "Discard and reload"
+  },
   "Error": {
     "UnknownRoute": "Unknown designer route. Open a template, element, field or value constraint from Workspace.",
     "InvalidWorkspaceUrl": "Invalid Workspace URL in frontend configuration.",

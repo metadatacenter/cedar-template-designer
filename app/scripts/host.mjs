@@ -12,7 +12,7 @@ import { reusableSource, ReusableJournal } from './reusable-artifacts.mjs';
 import { t, counted, detectLanguage, setLanguage, localizeDocument } from './i18n.mjs';
 const language = setLanguage(detectLanguage(navigator.languages));
 localizeDocument(document);
-const ui = Object.fromEntries(['back', 'save', 'create-version', 'save-help', 'title', 'state', 'message', 'editor', 'version-dialog', 'version-message', 'version-explanation', 'reload', 'check-save', 'recheck-access', 'server-issues', 'server-issues-title', 'server-issues-list', 'draft-offer', 'draft-offer-text', 'restore-draft', 'discard-draft', 'draft-storage-error', 'sign-in-again'].map(id => [id, document.getElementById(id)]));
+const ui = Object.fromEntries(['back', 'save', 'create-version', 'save-help', 'title', 'state', 'message', 'editor', 'version-dialog', 'version-message', 'version-explanation', 'confirm-dialog', 'confirm-title', 'confirm-message', 'confirm-ok', 'reload', 'check-save', 'recheck-access', 'server-issues', 'server-issues-title', 'server-issues-list', 'draft-offer', 'draft-offer-text', 'restore-draft', 'discard-draft', 'draft-storage-error', 'sign-in-again'].map(id => [id, document.getElementById(id)]));
 // Payloads are checked with the meta-schema validator the designer carries, chosen once it is connected.
 let validateArtifact;
 const validatePayload = artifact => validateArtifact(artifact);
@@ -246,13 +246,29 @@ async function reopen(attempt) {
   state.reloadRequired = !loaded.etag;
   return true;
 }
-ui.back.addEventListener('click', () => {
-  if (!returnUrl || state.saving || (dirty() && !window.confirm(t('Message.ConfirmDiscard')))) return;
+function confirmAction(titleKey, messageKey, confirmKey) {
+  const dialog = ui['confirm-dialog'];
+  if (!dialog || dialog.open) return Promise.resolve(false);
+  ui['confirm-title'].textContent = t(titleKey);
+  ui['confirm-message'].textContent = t(messageKey);
+  ui['confirm-ok'].textContent = t(confirmKey);
+  dialog.returnValue = 'cancel';
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), { once: true });
+    dialog.showModal();
+  });
+}
+ui.back.addEventListener('click', async () => {
+  if (!returnUrl || state.saving) return;
+  if (dirty() && !(await confirmAction('Confirm.DiscardTitle', 'Message.ConfirmDiscard', 'Confirm.Discard'))) return;
+  if (!returnUrl || state.saving) return;
   if (!state.reloadRequired && !offeredDraft) clearDraft();
   leave();
 });
-ui.reload.addEventListener('click', () => {
-  if (state.saving || state.checking || state.uncertainCreation || (dirty() && !window.confirm(t('Message.ConfirmReload')))) return;
+ui.reload.addEventListener('click', async () => {
+  if (state.saving || state.checking || state.uncertainCreation) return;
+  if (!state.loadFailed && dirty() && !(await confirmAction('Confirm.ReloadTitle', 'Message.ConfirmReload', 'Confirm.Reload'))) return;
+  if (state.saving || state.checking || state.uncertainCreation) return;
   if (!state.loadFailed) clearDraft();
   leaving = true; location.reload();
 });
@@ -339,9 +355,10 @@ ui['sign-in-again'].addEventListener('click', () => {
     auth.doLogin();
   } catch { ui['draft-storage-error'].hidden = false; }
 });
-ui['restore-draft'].addEventListener('click', () => {
+ui['restore-draft'].addEventListener('click', async () => {
   if (!offeredDraft || !designer || state.saving || state.checking || (!state.ready && !state.loadFailed)) return;
-  if (dirty() && !window.confirm(t('Message.ConfirmDiscard'))) return;
+  if (!state.loadFailed && dirty() && !(await confirmAction('Confirm.DiscardTitle', 'Message.ConfirmDiscard', 'Confirm.Discard'))) return;
+  if (!offeredDraft || !designer || state.saving || state.checking || (!state.ready && !state.loadFailed)) return;
   try {
     // Validate host state separately before the component atomically adopts its snapshot.
     const candidate = new DesignerCoordinator(validatePayload); candidate.restoreRecovery(offeredDraft.coordinator);
@@ -352,10 +369,12 @@ ui['restore-draft'].addEventListener('click', () => {
     message(restoredMessage(), state.reloadRequired);
   } catch { message(t('Draft.Invalid'), true); }
 });
-ui['discard-draft'].addEventListener('click', () => {
+ui['discard-draft'].addEventListener('click', async () => {
   if (!offeredDraft || state.saving || state.checking) return;
   if (!discardable(offeredDraft)) { message(t('Draft.UnknownCreate'), true); return; }
-  if (window.confirm(t('Message.ConfirmDiscard'))) { clearDraft(); update(); if (readOnlyNoticeShown) showReadOnlyNotice(); }
+  if (!(await confirmAction('Confirm.DiscardTitle', 'Message.ConfirmDiscard', 'Confirm.Discard'))) return;
+  if (!offeredDraft || state.saving || state.checking || !discardable(offeredDraft)) return;
+  clearDraft(); update(); if (readOnlyNoticeShown) showReadOnlyNotice();
 });
 function confirmVersion(impact) {
   const count = impact.numberOfInstances;

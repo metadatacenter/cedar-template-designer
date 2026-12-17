@@ -165,6 +165,8 @@ for (const choice of ['restore', 'discard']) test(`a new field's retained draft 
     await expect(page.locator('.chooser')).toHaveCount(0);
   } else {
     await page.locator('#discard-draft').click();
+    await expect(page.locator('#confirm-dialog')).toBeVisible();
+    await page.locator('#confirm-dialog button[value=confirm]').click();
     await expect(page.locator('#draft-offer')).toBeHidden();
     await expect(page.locator('.chooser')).toBeVisible();
   }
@@ -206,6 +208,8 @@ for (const mode of ['edit','create']) test(`a read-only ${mode} names Recheck ac
   await expect(page.locator('#message')).toHaveText(text('en',mode==='edit'?'Message.ReadOnlyAskOwner':'Message.ReadOnlyFolderAskOwner'));
   await expect(page.locator('#message')).not.toContainText(text('en','Header.RecheckAccess'));
   await page.locator('#discard-draft').click();
+  await expect(page.locator('#confirm-dialog')).toBeVisible();
+  await page.locator('#confirm-dialog button[value=confirm]').click();
   await expect(page.locator('#draft-offer')).toBeHidden();
   await expect(page.locator('#recheck-access')).toBeVisible();
   await expect(page.locator('#message')).toHaveText(text('en',mode==='edit'?'Message.ReadOnly':'Message.ReadOnlyFolder'));

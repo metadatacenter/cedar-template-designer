@@ -67,6 +67,12 @@
     "ExistingInstances": "Meglévő metaadatpéldányok használják ezt a sablont. Ezek a módosítások új verziót igényelnek.",
     "ExistingInstancesOfVersion": "Meglévő metaadatpéldányok használják ezt a sablont (verzió: {{version}}, vázlat). Ezek a módosítások új verziót igényelnek."
   },
+  "Confirm": {
+    "DiscardTitle": "Elveti a nem mentett módosításokat?",
+    "ReloadTitle": "Újratölti a legújabb változatot?",
+    "Discard": "Módosítások elvetése",
+    "Reload": "Elvetés és újratöltés"
+  },
   "Error": {
     "UnknownRoute": "Ismeretlen tervezőútvonal. Nyisson meg egy sablont, elemet, mezőt vagy értékmegkötést a Munkaterületről.",
     "InvalidWorkspaceUrl": "Érvénytelen Munkaterület-URL a frontend konfigurációjában.",

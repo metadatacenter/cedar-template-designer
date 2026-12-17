@@ -179,8 +179,9 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
     // The e2e smokes match these English texts exactly.
     if (i18n.language === 'en') assert.equal(node('state').textContent, isDirty ? 'Modified' : 'Unmodified');
   }
-  const closeVersion = choice => { node('version-dialog').returnValue = choice; events.get('version-dialog:close')(); };
-  return { change: () => events.get('designer:dirtyChange')(), announce: detail => events.get('designer:preferencesChange')({ detail }), closeVersion, designer, document, unload, navigations, resolveSave, rejectSave,
+  const closeVersion = choice => { node('version-dialog').open = false; node('version-dialog').returnValue = choice; events.get('version-dialog:close')(); };
+  const closeConfirm = choice => { node('confirm-dialog').open = false; node('confirm-dialog').returnValue = choice; events.get('confirm-dialog:close')(); };
+  return { change: () => events.get('designer:dirtyChange')(), announce: detail => events.get('designer:preferencesChange')({ detail }), closeVersion, closeConfirm, designer, document, unload, navigations, resolveSave, rejectSave,
     save: () => events.get('save:click')(), back: () => events.get('back:click')(), check: () => events.get('check-save:click')(),
     recheck: () => events.get('recheck-access:click')(), signIn: () => events.get('sign-in-again:click')(), reload: () => events.get('reload:click')(),
     restore: () => events.get('restore-draft:click')(), discard: () => events.get('discard-draft:click')(),
@@ -242,15 +243,20 @@ test('saving an existing artifact keeps the open document, and the next save use
   ]);
   assert.equal(h.repository.get('template-id').data['schema:name'], 'Study, second revision');
   assert.equal(h.node('state').textContent, 'Saved');
-  // Only Back to Workspace leaves Designer. With unsaved changes it asks first, and declining stays.
+  // Only Back to Workspace leaves Designer. With unsaved changes it asks first via the modal dialog, and declining stays.
   h.designer.currentArtifact = { ...h.designer.currentArtifact, 'schema:name': 'Study, unsaved' };
   h.change();
-  h.window.answer = false;
-  h.back();
-  assert.deepEqual(h.window.confirmations, ['Discard your unsaved changes and return to Workspace?']);
+  const declined = h.back();
+  assert.equal(h.node('confirm-dialog').open, true);
+  assert.equal(h.node('confirm-message').textContent, 'Discard your unsaved changes and return to Workspace?');
+  assert.deepEqual(h.window.confirmations, []);
+  h.closeConfirm('cancel');
+  await declined;
   assert.deepEqual(h.navigations, []);
-  h.window.answer = true;
-  h.back();
+  const accepted = h.back();
+  assert.equal(h.node('confirm-dialog').open, true);
+  h.closeConfirm('confirm');
+  await accepted;
   assert.deepEqual(h.navigations, [{ url: 'https://workspace.example/folders/folder-id', blocked: false }]);
 });
 
@@ -945,7 +951,10 @@ test('discarding a draft offered over a read-only opening shows the notice that 
   const h = await host(false, ['en-US'], true, null, false, { retained: true, writable: false });
   assert.equal(h.node('message').textContent, i18n.t('Message.ReadOnlyAskOwner'));
   assert.deepEqual(shown(h), ['draft-offer']);
-  h.discard();
+  const discarded = h.discard();
+  assert.equal(h.node('confirm-dialog').open, true);
+  h.closeConfirm('confirm');
+  await discarded;
   assert.equal(h.node('message').textContent, i18n.t('Message.ReadOnly'));
   assert.deepEqual(shown(h), ['recheck-access', 'sign-in-again']);
   assert.equal(sessionStorage.length, 0);
@@ -1043,17 +1052,23 @@ test('Reload asks before discarding changes and then removes the draft, and Back
   t.after(() => sessionStorage.clear());
   const h = await host(false, ['en-US'], true, null, false, { retained: true });
   h.designer.isDirty = true; h.change();
-  h.window.answer = false;
-  h.reload();
-  assert.deepEqual([h.window.confirmations.length, h.navigations.length], [1, 0]);
+  const declined = h.reload();
+  assert.equal(h.node('confirm-dialog').open, true);
+  assert.equal(h.node('confirm-message').textContent, 'Discard your unsaved changes and reload the latest artifact?');
+  assert.deepEqual(h.window.confirmations, []);
+  h.closeConfirm('cancel');
+  await declined;
+  assert.deepEqual(h.navigations, []);
   assert.notEqual(sessionStorage.getItem(DRAFT_KEY), null);
-  h.window.answer = true;
-  h.reload();
+  const accepted = h.reload();
+  assert.equal(h.node('confirm-dialog').open, true);
+  h.closeConfirm('confirm');
+  await accepted;
   assert.deepEqual(h.navigations, [{ reload: true }]);
   assert.equal(sessionStorage.getItem(DRAFT_KEY), null);
   const clean = await host(false, ['en-US'], true, null, false, { retained: true });
   sessionStorage.setItem(DRAFT_KEY, 'left by an earlier page');
-  clean.back();
+  await clean.back();
   assert.equal(clean.navigations.length, 1);
   assert.equal(sessionStorage.getItem(DRAFT_KEY), null);
 });
