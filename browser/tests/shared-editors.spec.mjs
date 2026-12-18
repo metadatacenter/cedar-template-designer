@@ -116,7 +116,7 @@ test('the real CEF default editor updates the document and its summary', async (
   const designer = page.locator('#editor > cedar-embeddable-designer');
   const card = designer.locator('app-field-card').first();
   await card.locator('.settings-toggle').click();
-  await card.getByRole('tab', { name: 'Constraints', exact: true }).click();
+  await card.getByRole('tab', { name: 'Constraint', exact: true }).click();
   const input = card.locator('app-field-default-value input').first();
   await input.fill('A shared default');
   await input.press('Tab');

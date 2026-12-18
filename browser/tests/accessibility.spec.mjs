@@ -191,6 +191,16 @@ const SETTLED = [
     reason: 'The findings list scrolls beneath its count, and axe cannot tell what lies under a row scrolled out of view. ' +
       'Scrolled into view, nothing lies over it, and it meets 4.5:1 against the notice.',
   },
+  {
+    rule: 'color-contrast',
+    target: '#version-explanation',
+    text: 'The existing template will be published',
+    states: ['narrow version dialog'],
+    measured: '16.10:1',
+    reason: 'At 375px, the top-anchored modal dialog lies over the boundary between the notice bar and the editor, ' +
+      'so axe reports an overlapping background even though the opaque dialog surface sits in the top layer; ' +
+      'measured directly against the dialog surface it meets 4.5:1.',
+  },
 ];
 
 /**
@@ -251,7 +261,7 @@ for (const [name, state] of Object.entries(states))
 
 // Each scenario the surface registry records has a state here that reaches it through the real host,
 // so a surface added to the registry cannot go unscanned.
-const SCENARIOS = {'host-page': 'template edit', version: 'version dialog', error: 'load failed'};
+const SCENARIOS = {'host-page': 'template edit', version: 'version dialog', confirm: 'confirm dialog', error: 'load failed'};
 test('every registered surface scenario is scanned', () => {
   const registry = JSON.parse(readFileSync(new URL('../../.ui-surfaces.json', import.meta.url), 'utf8'));
   const scenarios = [...new Set(registry.surfaces.map(surface => surface.scenario).filter(Boolean))];

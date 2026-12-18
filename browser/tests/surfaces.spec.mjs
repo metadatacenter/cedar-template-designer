@@ -31,7 +31,7 @@ async function host(page) {
         ),
       });
     if (
-      ["/components/motion.css", "/components/custom-properties.css", "/components/icon-contract.css", "/components/save-state.css", "/components/tooltip.css", "/components/notice.css", "/components/secondary-action.css"].includes(
+      ["/components/motion.css", "/components/custom-properties.css", "/components/icon-contract.css", "/components/save-state.css", "/components/tooltip.css", "/components/notice.css", "/components/secondary-action.css", "/components/dialog.css"].includes(
         path,
       )
     )
@@ -70,6 +70,16 @@ const scenarios = {
       .locator("#version-dialog")
       .evaluate((dialog) => dialog.showModal());
   },
+  confirm: async (page) => {
+    await host(page);
+    await page.locator("#confirm-dialog").evaluate((dialog) => {
+      dialog.querySelector("#confirm-title").textContent = "Discard changes?";
+      dialog.querySelector("#confirm-message").textContent =
+        "Your unsaved changes will be lost.";
+      dialog.querySelector("#confirm-ok").textContent = "Discard changes";
+      dialog.showModal();
+    });
+  },
   error: async (page) => {
     await host(page);
     await page.locator("#message").evaluate((message) => {
@@ -87,6 +97,14 @@ for (const { surface, state, width, title } of surfaceCases(
     await page.setViewportSize({ width, height: 1000 });
     await scenarios[surface.scenario](page);
     await checkSurface(page, surface, state, expect, testInfo);
+    if (surface.contract === "dialog") {
+      const expectedTop = width <= 600 ? 8 : 40;
+      const box = await page.locator(surface.selector).boundingBox();
+      expect(
+        Math.abs(box.y - expectedTop),
+        "modal dialog opens near the top of the viewport",
+      ).toBeLessThanOrEqual(1);
+    }
   });
 
 test('Workspace return matches the shared borderless return control', async ({page}) => {

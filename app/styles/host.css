@@ -8,6 +8,7 @@
 @import '../components/tooltip.css';
 @import '../components/notice.css';
 @import '../components/secondary-action.css';
+@import '../components/dialog.css';
 @import '../components/focus.css';
 :root { font-family: var(--cedar-font-family); color: var(--cedar-text-primary); background: var(--cedar-surface-subtle); }
 body { margin: 0; font-size: var(--cedar-font-size); line-height: var(--cedar-control-line-height-default); }
@@ -60,8 +61,7 @@ cedar-embeddable-designer { display: block; height: 100%; }
 #server-issues-list { max-height: 25vh; overflow: auto; }
 /* A finding's location is one unbroken path, which breaks at any character rather than run past a narrow window. */
 #server-issues-list li { overflow-wrap: anywhere; }
-dialog { max-width: 34rem; color: var(--cedar-text-primary); font: inherit; border: 1px solid var(--cedar-border-rule); border-radius: var(--cedar-radius); padding: var(--cedar-space-6); background: var(--cedar-surface-raised); box-shadow: var(--cedar-shadow-overlay); }
-dialog::backdrop { background: var(--cedar-dialog-backdrop); }
+dialog { max-width: 34rem; font: inherit; }
 dialog h2 { display: flex; align-items: center; gap: var(--cedar-space-2); margin: 0 0 var(--cedar-space-4); color: var(--cedar-text-title); font-size: var(--cedar-font-size-artifact-title); font-weight: var(--cedar-font-weight-medium); line-height: var(--cedar-line-height-heading); }
 #version-icon, #version-icon svg { display: block; flex: none; width: var(--cedar-icon-size-default); height: var(--cedar-icon-size-default); }
 dialog form { display: flex; justify-content: flex-end; gap: var(--cedar-space-3); }

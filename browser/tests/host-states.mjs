@@ -46,6 +46,12 @@ export async function versionDialog(page) {
   await page.locator('#save').click();
   await expect(page.locator('#version-dialog')).toBeVisible();
 }
+/** The discard confirmation, open when leaving with unsaved changes. */
+export async function confirmDialog(page) {
+  await modified(page);
+  await page.locator('#back').click();
+  await expect(page.locator('#confirm-dialog')).toBeVisible();
+}
 /** A template with an edit, so that Save is offered. */
 export async function modified(page) {
   await host(page);
@@ -154,6 +160,7 @@ export const states = {
     await expect(page.locator('#server-issues li')).toHaveCount(40);
   },
   'version dialog': versionDialog,
+  'confirm dialog': confirmDialog,
   'save declined': async page => {
     await versionDialog(page);
     await page.locator('#version-dialog button[value=cancel]').click();
