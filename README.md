@@ -2,7 +2,7 @@
 
 Workspace opens this authenticated frontend on the Designer hostname. It embeds
 `<cedar-embeddable-designer>` (CED) for template and element authoring, CEE/CEF for
-preview and field values, and CETP for controlled-term constraints. The combined
+preview and field values, and CEVCD for value-constraint authoring and controlled-term constraints. The combined
 `cedar-template-editor` application is independent and unchanged.
 
 The host owns Keycloak SSO, permission checks, repository child search, persistence,
@@ -21,7 +21,7 @@ Use the CEDAR frontend reactor for development:
 cedarcli build frontends
 ```
 
-It automatically supplies current local CED, CEE/CEF, CETP, model and token packages, including
+It automatically supplies current local CED, CEE/CEF, CEVCD, model and token packages, including
 uncommitted edits, then checks, restarts and verifies the local frontends and runs whole-stack smoke.
 No publication, manual pin update, commit or follow-up approval is needed. `cedarcli test frontends`
 performs the builds and checks without deployment. `cedarcli build this` from this repository
@@ -64,7 +64,7 @@ and gzip limits for shared and standalone delivery. `app/components/page-size.js
 and totals; the shared browser journey checks that observed JavaScript/CSS requests are covered.
 
 For scratch diagnostics outside the reactor, build a sibling and explicitly set
-`CEDAR_CED_BUNDLE`, `CEDAR_CEE_BUNDLE` or `CEDAR_CETP_BUNDLE` to its bundle path
+`CEDAR_CED_BUNDLE`, `CEDAR_CEE_BUNDLE` or `CEDAR_CEVCD_BUNDLE` to its bundle path
 when staging. The normal reactor handles package selection automatically. Server payloads reject
 these overrides and require the locked packages. Generated files stay out of Git.
 

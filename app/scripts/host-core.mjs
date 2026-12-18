@@ -5,11 +5,11 @@ import { t } from './i18n.mjs';
 import { DesignerCoordinator, featureDisabledRefusal, ownerOnlyRefusal } from './host-state.mjs';
 export { DesignerCoordinator };
 
-/** Angular registers CED asynchronously after its script has loaded. Bound that wait. */
-export function waitForDesigner(registry, timeoutMs = 30000) {
+/** Angular registers each embeddable designer asynchronously after its script has loaded. Bound that wait. */
+export function waitForDesigner(registry, timeoutMs = 30000, elementName = 'cedar-embeddable-designer') {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(t('Error.OutdatedBundle'))), timeoutMs);
-    registry.whenDefined('cedar-embeddable-designer').then(() => {
+    registry.whenDefined(elementName).then(() => {
       clearTimeout(timer); resolve();
     }, error => { clearTimeout(timer); reject(error); });
   });

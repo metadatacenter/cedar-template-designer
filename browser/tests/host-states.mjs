@@ -10,6 +10,7 @@ import {host, edit, text} from './host-fixture.mjs';
 export const EXCLUDED = [
   'cedar-embeddable-designer',
   'cedar-embeddable-field-designer',
+  'cedar-embeddable-value-constraint-designer',
   'cedar-embeddable-editor',
   'cedar-embeddable-field',
   'cedar-embeddable-term-picker',

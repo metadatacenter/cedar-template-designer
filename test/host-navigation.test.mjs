@@ -87,7 +87,7 @@ async function host(isDirty = true, languages = ['en-US'], existing = false, imp
   };
   const config = { resourceRestAPI: 'https://resource.example', userRestAPI: 'https://user.example', workspaceFrontend: 'https://workspace.example' };
   const fetch = async url => ({ ok: true, json: async () => url.startsWith('config/') ? config : Object.fromEntries(
-    ['cedar-embeddable-editor', 'cedar-embeddable-term-picker', 'cedar-embeddable-designer'].map(name => [name, { sha256: 'test' }]),
+    ['cedar-embeddable-editor', 'cedar-embeddable-value-constraint-designer', 'cedar-embeddable-designer'].map(name => [name, { sha256: 'test' }]),
   ) });
   // Holds templates as the resource server does. Creation stores the identity the request names and
   // starts at Draft 0.0.1; a repeat that names an identity already held is refused with 428. A new

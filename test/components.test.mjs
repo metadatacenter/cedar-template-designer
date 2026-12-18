@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { stageComponents } from '../scripts/stage-components.mjs';
-const names = ['cedar-embeddable-designer', 'cedar-embeddable-editor', 'cedar-embeddable-term-picker'];
+const names = ['cedar-embeddable-designer', 'cedar-embeddable-editor', 'cedar-embeddable-value-constraint-designer'];
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'ced-components-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -51,7 +51,7 @@ test('local overrides are explicit and cannot enter server payloads', async t =>
   assert.equal(manifest[names[0]].source, 'local-override');
   await assert.rejects(stageComponents(root, { CEDAR_CED_BUNDLE: path, CEDAR_FRONTEND_BEHAVIOR: 'server' }), /locked package/);
 });
-async function withHostFonts(root, names = ['cedar-embeddable-designer', 'cedar-embeddable-editor', 'cedar-embeddable-term-picker']) {
+async function withHostFonts(root, names = ['cedar-embeddable-designer', 'cedar-embeddable-editor', 'cedar-embeddable-value-constraint-designer']) {
   const tokens = join(root, 'node_modules/@org.metadatacenter/cedar-design-tokens/dist');
   await mkdir(tokens, { recursive: true });
   await writeFile(join(tokens, 'fonts.css'), '@font-face {}');

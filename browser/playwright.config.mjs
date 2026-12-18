@@ -15,7 +15,7 @@ const firefoxLaunch = process.platform === "darwin"
   : {};
 
 /** The variables that stage an editor from a standalone bundle of the developer's choosing. */
-const BUNDLE_OVERRIDES = ["CEDAR_CED_BUNDLE", "CEDAR_CEE_BUNDLE", "CEDAR_CETP_BUNDLE"];
+const BUNDLE_OVERRIDES = ["CEDAR_CED_BUNDLE", "CEDAR_CEE_BUNDLE", "CEDAR_CEVCD_BUNDLE"];
 
 /**
  * Whether to run `shared-editors.spec.mjs`, which tests the one shared script staging combines the three

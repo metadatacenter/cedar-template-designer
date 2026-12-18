@@ -16,7 +16,7 @@ async function fixture(t) {
   for (const name of ['host/host.mjs', 'host/host.css', 'host/keycloak/keycloak.js', 'scripts/handlers/KeycloakUserHandler.js']) await put(name, '// fixture');
   const bytes = Buffer.from('// shared script');
   await put('components/cedar-editors.js', bytes);
-  const manifest = Object.fromEntries(['cee', 'ced', 'cetp'].map(name => [name, { bundle: 'integration.mjs', delivery: { file: 'cedar-editors.js', sha256: sha256(bytes) } }]));
+  const manifest = Object.fromEntries(['cee', 'ced', 'cevcd'].map(name => [name, { bundle: 'integration.mjs', delivery: { file: 'cedar-editors.js', sha256: sha256(bytes) } }]));
   const save = () => put('components/manifest.json', JSON.stringify(manifest));
   await save();
   return { root, put, manifest, save };

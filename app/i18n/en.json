@@ -96,7 +96,7 @@
     "ConfigurationLoad": "Frontend configuration could not be loaded.",
     "SignIn": "Sign-in could not be initialized. Reload to try again.",
     "MissingFieldDesigner": "This Designer bundle does not include CEFD. Stage a current CED bundle and reload.",
-    "MissingValueConstraintDesigner": "This Designer bundle does not include the value-constraint designer. Stage a current CED bundle and reload.",
+    "MissingValueConstraintDesigner": "This Value Constraint Designer bundle does not include the value-constraint designer. Stage a current CEVCD bundle and reload.",
     "OutdatedBundle": "The local CED bundle is out of date. Rebuild CED and restart Designer.",
     "InvalidChildren": "The repository returned an incomplete child list. Please retry.",
     "InvalidValueConstraints": "The repository returned an incomplete value-constraint list. Please retry.",

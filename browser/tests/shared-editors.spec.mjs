@@ -14,7 +14,7 @@ const stored = () => {
 // editors it left standalone, rather than on a request count later.
 test('staging combined the three editors into one shared script', () => {
   const manifest = JSON.parse(readFileSync(new URL('components/manifest.json', app), 'utf8'));
-  const names = ['cedar-embeddable-editor', 'cedar-embeddable-term-picker', 'cedar-embeddable-designer'];
+  const names = ['cedar-embeddable-editor', 'cedar-embeddable-value-constraint-designer', 'cedar-embeddable-designer'];
   expect(names.filter(name => manifest[name]?.delivery?.file !== 'cedar-editors.js'), 'editors staged standalone').toEqual([]);
 });
 
@@ -140,6 +140,22 @@ test('the shared term picker searches while the designer retains its document', 
   await expect.poll(() => queries).toContain('melanoma');
   await expect(page.locator('cedar-embeddable-term-picker')).toContainText('No terms match');
   await expect(page.locator('#editor > cedar-embeddable-designer').getByPlaceholder('Template name')).toBeVisible();
+});
+
+test('the shared value-constraint route renders CEVCD from the single shared bundle', async ({ page }) => {
+  const requests = [], errors = [];
+  page.on('request', request => requests.push(new URL(request.url()).pathname));
+  page.on('pageerror', error => errors.push(error.message));
+  await host(page, 'value-constraint', 'create', true, { shared: true });
+  const vcDesigner = page.locator('#editor > cedar-embeddable-value-constraint-designer');
+  await expect(vcDesigner).toBeVisible();
+  const nameInput = vcDesigner.locator('#vc-name-input');
+  await expect(nameInput).toBeVisible();
+  await nameInput.fill('Shared Value Constraint');
+  await expect(page.locator('#state')).toHaveText('Modified');
+  expect(requests.filter(path => path === '/components/cedar-editors.js')).toHaveLength(1);
+  expect(requests.filter(path => /\/cedar-embeddable-.*\.js$/.test(path))).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test('shared script failure uses the existing load failure and retry experience', async ({ page }) => {

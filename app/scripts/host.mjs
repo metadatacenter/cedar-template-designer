@@ -366,7 +366,7 @@ async function readJson(url, failure, options) {
 async function loadComponents() {
   const manifest = await readJson(`components/manifest.json?v=${version}`, 'Error.ManifestLoad', { cache: 'no-store' });
   const loadedScripts = new Set();
-  for (const name of ['cedar-embeddable-editor', 'cedar-embeddable-term-picker', 'cedar-embeddable-designer']) {
+  for (const name of ['cedar-embeddable-editor', 'cedar-embeddable-value-constraint-designer', 'cedar-embeddable-designer']) {
     const entry = manifest?.[name];
     const digest = entry?.delivery?.sha256 ?? entry?.sha256;
     const file = entry?.delivery?.file ?? `${name}.js`;
@@ -408,7 +408,10 @@ try {
       : route.kind === 'value-constraint'
         ? 'cedar-embeddable-value-constraint-designer'
         : 'cedar-embeddable-designer';
-    await waitForDesigner(customElements);
+    const bundleAnchor = route.kind === 'value-constraint'
+      ? 'cedar-embeddable-term-picker'
+      : 'cedar-embeddable-designer';
+    await waitForDesigner(customElements, 30000, bundleAnchor);
     if (!customElements.get(elementName)) {
       throw new Error(t(route.kind === 'value-constraint' ? 'Error.MissingValueConstraintDesigner' : 'Error.MissingFieldDesigner'));
     }

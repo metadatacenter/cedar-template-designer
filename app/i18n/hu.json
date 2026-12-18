@@ -96,7 +96,7 @@
     "ConfigurationLoad": "A frontend konfigurációja nem tölthető be.",
     "SignIn": "A bejelentkezés nem inicializálható. Töltse újra az oldalt, és próbálja újra.",
     "MissingFieldDesigner": "Ez a Designer-csomag nem tartalmazza a CEFD-t. Telepítsen egy aktuális CED-csomagot, és töltse újra az oldalt.",
-    "MissingValueConstraintDesigner": "Ez a Designer-csomag nem tartalmazza az értékmegkötés-tervezőt. Telepítsen egy aktuális CED-csomagot, és töltse újra az oldalt.",
+    "MissingValueConstraintDesigner": "Ez a csomag nem tartalmazza az értékmegkötés-tervezőt. Telepítsen egy aktuális CEVCD-csomagot, és töltse újra az oldalt.",
     "OutdatedBundle": "A helyi CED-csomag elavult. Építse újra a CED-et, és indítsa újra a Designert.",
     "InvalidChildren": "Az adattár hiányos gyermeklistát adott vissza. Próbálja újra.",
     "InvalidValueConstraints": "Az adattár hiányos értékmegkötés-listát adott vissza. Próbálja újra.",
