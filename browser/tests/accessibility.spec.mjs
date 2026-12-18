@@ -191,15 +191,35 @@ const SETTLED = [
     reason: 'The findings list scrolls beneath its count, and axe cannot tell what lies under a row scrolled out of view. ' +
       'Scrolled into view, nothing lies over it, and it meets 4.5:1 against the notice.',
   },
+  // At 375px, the top-anchored modal dialog lies over seams between the wrapped header, notice bar, and editor.
+  // axe walks DOM rects past the opaque top-layer dialog and marks wrapped lines straddling a seam undecided;
+  // which exact text nodes straddle a seam depends on OS/engine font metrics, so each is measured directly.
+  {
+    rule: 'color-contrast',
+    target: 'span[data-i18n="Version.Title"]',
+    text: 'Create a new template version?',
+    states: ['narrow version dialog'],
+    measured: '11.55:1',
+    variesByEngine: true,
+    reason: 'Measured directly against the opaque dialog surface it meets 4.5:1.',
+  },
+  {
+    rule: 'color-contrast',
+    target: '#version-message',
+    text: '3 metadata instances use this template',
+    states: ['narrow version dialog'],
+    measured: '16.10:1',
+    variesByEngine: true,
+    reason: 'Measured directly against the opaque dialog surface it meets 4.5:1.',
+  },
   {
     rule: 'color-contrast',
     target: '#version-explanation',
     text: 'The existing template will be published',
     states: ['narrow version dialog'],
     measured: '16.10:1',
-    reason: 'At 375px, the top-anchored modal dialog lies over the boundary between the notice bar and the editor, ' +
-      'so axe reports an overlapping background even though the opaque dialog surface sits in the top layer; ' +
-      'measured directly against the dialog surface it meets 4.5:1.',
+    variesByEngine: true,
+    reason: 'Measured directly against the opaque dialog surface it meets 4.5:1.',
   },
 ];
 
@@ -244,7 +264,7 @@ async function judge(page, state, {violations, undecided}) {
     }
   }
   expect(failures, `${state}: findings neither list names`).toEqual([]);
-  const unproduced = [...excepted, ...expected].filter(entry => !produced.has(entry))
+  const unproduced = [...excepted, ...expected].filter(entry => !entry.variesByEngine && !produced.has(entry))
     .map(entry => `${entry.rule} ${entry.target} “${entry.text}”`);
   expect(unproduced, `entries ${state} no longer produces`).toEqual([]);
 }
