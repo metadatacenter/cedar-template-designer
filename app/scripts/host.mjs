@@ -420,12 +420,22 @@ try {
     designer.language = language;
     // Suppress authoring UI (including the field chooser) until loading and permissions finish.
     designer.readOnly = true;
+    // A value constraint opens in a tab of its own, in the folder this designer was opened from.
+    const openValueConstraint = id => {
+      const address = new URL(`/value-constraints/edit/${encodeURIComponent(resourcePathId(id))}`, location.origin);
+      if (folderId) address.searchParams.set('folderId', folderId);
+      window.open(address.href, '_blank', 'noopener,noreferrer');
+    };
     if (route.kind === 'value-constraint') {
       const valueConstraintDesigner = designer;
-      const vcHost = valueConstraintDesignerConfig(request, config.resourceRestAPI, config.terminologyBaseUrl);
+      const vcHost = valueConstraintDesignerConfig(request, config.resourceRestAPI, config.terminologyBaseUrl, fetch, {
+        open: openValueConstraint,
+      });
       valueConstraintDesigner.config = {
         terminologyBaseUrl: config.terminologyBaseUrl,
         searchValueConstraints: vcHost.searchValueConstraints,
+        loadValueConstraint: vcHost.loadValueConstraint,
+        openValueConstraint: vcHost.openValueConstraint,
         expandValueConstraint: vcHost.expandValueConstraint,
         diffValueConstraints: vcHost.diffValueConstraints,
       };
@@ -434,11 +444,7 @@ try {
     }
     if (route.kind !== 'value-constraint') {
       designer.valueConstraintSource = valueConstraintSource(request, config.resourceRestAPI, {
-        open: id => {
-          const address = new URL(`/value-constraints/edit/${encodeURIComponent(resourcePathId(id))}`, location.origin);
-          if (folderId) address.searchParams.set('folderId', folderId);
-          window.open(address.href, '_blank', 'noopener,noreferrer');
-        },
+        open: openValueConstraint,
       });
     }
     designer.childSource = { ...childSource(request, config.resourceRestAPI),

@@ -350,3 +350,49 @@ test('valueConstraintDesignerConfig routes reference search, saved vs unsaved ex
   await cfg.diffValueConstraints(v2, v1, 'hu');
   assert.ok(reqCalls[2].includes('/value-constraints/22222222-2222-4222-8222-222222222222/diff?against=value-constraints%2F11111111-1111-4111-8111-111111111111&lang=hu'));
 });
+
+test('valueConstraintDesignerConfig reads and opens a referenced revision, naming one the user may not read', async () => {
+  const id = 'https://repo.example/value-constraints/33333333-3333-4333-8333-333333333333';
+  const urls = [];
+  let answer = () => ({
+    data: {
+      '@id': id,
+      'schema:name': 'Count (2018392v1)',
+      'schema:description': 'Whole counts.',
+      'pav:version': '1.0.0',
+      'bibo:status': 'bibo:published',
+      _valueConstraints: { datatype: 'iri' },
+    },
+  });
+  const fakeReq = async (url) => {
+    urls.push(url);
+    if (url.includes('/search?')) {
+      return {
+        data: {
+          totalCount: 1,
+          resources: [{ '@id': id, 'schema:name': 'Count', 'schema:description': 'Whole counts.', resourceType: 'value-constraint', 'pav:version': '1.0.0', 'bibo:status': 'bibo:published', datatype: 'iri' }],
+        },
+      };
+    }
+    return answer();
+  };
+  const opened = [];
+  const cfg = valueConstraintDesignerConfig(fakeReq, base, '', undefined, { open: target => opened.push(target) });
+
+  assert.deepEqual(await cfg.searchValueConstraints('count'), [
+    { id, version: '1.0.0', name: 'Count', description: 'Whole counts.', status: 'bibo:published', datatype: 'iri' },
+  ]);
+  assert.deepEqual(await cfg.loadValueConstraint(id, '1.0.0'), {
+    id, version: '1.0.0', name: 'Count (2018392v1)', description: 'Whole counts.', status: 'bibo:published', datatype: 'iri',
+  });
+  assert.ok(urls[1].endsWith('/value-constraints/33333333-3333-4333-8333-333333333333?exact_version=1.0.0'));
+
+  answer = () => { throw new BackendError(404); };
+  assert.equal(await cfg.loadValueConstraint(id, '9.9.9'), null);
+  answer = () => { throw new BackendError(403); };
+  await assert.rejects(cfg.loadValueConstraint(id, '1.0.0'), error => error instanceof BackendError && error.status === 403);
+
+  cfg.openValueConstraint(id);
+  assert.deepEqual(opened, [id]);
+  assert.equal('openValueConstraint' in valueConstraintDesignerConfig(fakeReq, base, ''), false);
+});

@@ -239,8 +239,11 @@ export function valueConstraintSource(request, base, { open } = {}) {
   };
 }
 
-/** Host callbacks for `<cedar-embeddable-value-constraint-designer>`: reference search, expansion, and version diff. */
-export function valueConstraintDesignerConfig(request, resourceBase, terminologyBase, fetcher = fetch) {
+/**
+ * Host callbacks for `<cedar-embeddable-value-constraint-designer>`: reference search, reading and
+ * opening a referenced revision, expansion, and version diff.
+ */
+export function valueConstraintDesignerConfig(request, resourceBase, terminologyBase, fetcher = fetch, { open } = {}) {
   const source = valueConstraintSource(request, resourceBase);
   const terminologyRoot = terminologyBase ? terminologyBase.replace(/\/+$/, '') : '';
   return {
@@ -252,10 +255,36 @@ export function valueConstraintDesignerConfig(request, resourceBase, terminology
           id: item.id,
           version: item.version,
           ...(item.name ? { name: item.name } : {}),
+          ...(typeof item.description === 'string' && !TextPolicy.isBlank(item.description) ? { description: item.description } : {}),
           ...(item.status ? { status: item.status } : {}),
           ...(item.datatype ? { datatype: item.datatype } : {}),
         }));
     },
+    /*
+     * The name, description and status of a referenced revision, which the artifact does not store.
+     * A revision that no longer exists resolves null. A revision the user may not read rejects with
+     * its 403, so the designer can name it as private.
+     */
+    async loadValueConstraint(id, version) {
+      let data;
+      try {
+        data = await source.load(id, { version });
+      } catch (error) {
+        if (error instanceof BackendError && error.status === 404) return null;
+        throw error;
+      }
+      if (!data || typeof data !== 'object') return null;
+      const text = value => (typeof value === 'string' && !TextPolicy.isBlank(value) ? value : null);
+      return {
+        id: text(data['@id']) ?? id,
+        version: text(data['pav:version']) ?? version ?? '',
+        name: text(data['schema:name']) ?? '',
+        description: text(data['schema:description']),
+        status: text(data['bibo:status']),
+        datatype: text(data._valueConstraints?.datatype),
+      };
+    },
+    ...(open ? { openValueConstraint: open } : {}),
     async expandValueConstraint(query) {
       if (!query.unsavedChanges && query.id) {
         const params = new URLSearchParams({
