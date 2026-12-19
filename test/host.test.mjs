@@ -1,7 +1,7 @@
 import {saveArtifact} from './helpers/validation.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BackendError, DesignerCoordinator, routeFor, nextDraftVersion, workspaceReturn, canEdit, createBackend, storageArtifact, childSource, valueConstraintSource, useDeploymentApi, openingMessage, saveMessage } from '../app/scripts/host-core.mjs';
+import { BackendError, DesignerCoordinator, routeFor, nextDraftVersion, workspaceReturn, canEdit, createBackend, storageArtifact, childSource, valueConstraintSource, valueConstraintDesignerConfig, useDeploymentApi, openingMessage, saveMessage } from '../app/scripts/host-core.mjs';
 import { t } from '../app/scripts/i18n.mjs';
 const base = 'https://resource.example';
 // A create or new version mints its identity on the deployment's base.
@@ -304,4 +304,49 @@ test('value-constraint routes, nextDraftVersion, valueConstraintSource, and deta
     detachBindings: true,
   });
   assert.ok(h.calls[h.calls.length - 1].url.endsWith('?detach_bindings=true'));
+});
+
+test('valueConstraintDesignerConfig routes reference search, saved vs unsaved expansion, and version diff', async () => {
+  const v1 = 'https://repo.example/value-constraints/11111111-1111-4111-8111-111111111111';
+  const v2 = 'https://repo.example/value-constraints/22222222-2222-4222-8222-222222222222';
+  const reqCalls = [];
+  const fetchCalls = [];
+  const fakeReq = async (url) => {
+    reqCalls.push(url);
+    if (url.includes('/search?')) {
+      return {
+        data: {
+          totalCount: 1,
+          resources: [{ '@id': v1, 'schema:name': 'Diseases', resourceType: 'value-constraint', 'pav:version': '1.0.0', 'bibo:status': 'bibo:published', datatype: 'iri' }],
+        },
+      };
+    }
+    if (url.includes('/expand?')) return { data: { status: 'complete', total: 2, totalCapped: false, offset: 0, limit: 50, members: [], diagnostics: [] } };
+    if (url.includes('/diff?')) return { data: { status: 'complete', addedCount: 1, removedCount: 0, newlyObsoleteCount: 0, labelsChangedCount: 0 } };
+    return { data: {} };
+  };
+  const fakeFetch = async (url, init) => {
+    fetchCalls.push({ url, init });
+    return { ok: true, status: 200, text: async () => JSON.stringify({ status: 'complete', total: 1, totalCapped: false, offset: 0, limit: 50, members: [], diagnostics: [] }) };
+  };
+  const cfg = valueConstraintDesignerConfig(fakeReq, base, 'https://terminology.example/', fakeFetch);
+  const found = await cfg.searchValueConstraints('dis');
+  assert.deepEqual(found, [{ id: v1, version: '1.0.0', name: 'Diseases', status: 'bibo:published', datatype: 'iri' }]);
+
+  await cfg.expandValueConstraint({
+    valueConstraints: { values: [] }, id: v2, version: '2.0.0', unsavedChanges: false, filter: 'mel', limit: 50, offset: 0, activeOnly: true,
+  });
+  assert.ok(reqCalls[1].includes('/value-constraints/22222222-2222-4222-8222-222222222222/expand?'));
+  assert.ok(reqCalls[1].includes('filter=mel'));
+  assert.ok(reqCalls[1].includes('activeOnly=true'));
+  assert.equal(fetchCalls.length, 0);
+
+  await cfg.expandValueConstraint({
+    valueConstraints: { values: [{ type: 'class' }] }, id: v2, version: '2.0.0', unsavedChanges: true, limit: 50, offset: 0, activeOnly: false,
+  });
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0].url, 'https://terminology.example/value-constraints/expand');
+
+  await cfg.diffValueConstraints(v2, v1);
+  assert.ok(reqCalls[2].includes('/value-constraints/22222222-2222-4222-8222-222222222222/diff?against=value-constraints%2F11111111-1111-4111-8111-111111111111'));
 });

@@ -272,21 +272,23 @@ test('every key written to host.json is read by the host', async t => {
   assert.deepEqual(unread(host, key => read.has(key)), []);
 });
 
-// The host assigns configuration only to CED. CED configures the CEE it embeds itself, so the
-// host writes no CEE configuration; a new assignment target needs its own comparison here.
-async function designerConfigKeys() {
+// The host assigns configuration to CED (`designer`) and CEVCD (`valueConstraintDesigner`).
+// CED configures the CEE it embeds itself, so the host writes no CEE configuration; any other
+// assignment target needs its own comparison here.
+async function configKeysFor(target) {
   const assignments = configAssignments((await hostSources()).tokens);
-  assert.deepEqual([...new Set(assignments.map(entry => entry.target))], ['designer'],
+  const targets = [...new Set(assignments.map(entry => entry.target))].sort();
+  assert.deepEqual(targets, ['designer', 'valueConstraintDesigner'],
     'The host assigns configuration to an element this check does not know.');
-  const keys = assignments.flatMap(entry => entry.keys);
-  assert.ok(!keys.includes(null), 'The designer configuration holds a spread or computed key, which this check cannot read.');
+  const keys = assignments.filter(entry => entry.target === target).flatMap(entry => entry.keys);
+  assert.ok(!keys.includes(null), `The ${target} configuration holds a spread or computed key, which this check cannot read.`);
   return new Set(keys);
 }
 
 test('every key the host writes to CED configuration is one the installed CED accepts', async () => {
   const declaration = await readFile(join(root, 'node_modules/cedar-embeddable-designer/cedar-embeddable-designer.d.ts'), 'utf8');
   const accepted = interfaceKeys(declaration, 'CedConfig');
-  assert.deepEqual(unread(await designerConfigKeys(), key => accepted.has(key)), []);
+  assert.deepEqual(unread(await configKeysFor('designer'), key => accepted.has(key)), []);
 });
 
 const cedSource = join(root, '../cedar-embeddable-designer/src/app/ced-public-api.ts');
@@ -294,7 +296,15 @@ test('every key the host writes to CED configuration is one the CED source accep
   skip: !existsSync(cedSource) && 'No cedar-embeddable-designer checkout beside this repository.',
 }, async () => {
   const accepted = interfaceKeys(await readFile(cedSource, 'utf8'), 'CedConfig');
-  assert.deepEqual(unread(await designerConfigKeys(), key => accepted.has(key)), []);
+  assert.deepEqual(unread(await configKeysFor('designer'), key => accepted.has(key)), []);
+});
+
+const cevcdSource = join(root, '../cedar-embeddable-value-constraint-designer/src/app/cevcd-public-api.ts');
+test('every key the host writes to CEVCD configuration is one the CEVCD source accepts', {
+  skip: !existsSync(cevcdSource) && 'No cedar-embeddable-value-constraint-designer checkout beside this repository.',
+}, async () => {
+  const accepted = interfaceKeys(await readFile(cevcdSource, 'utf8'), 'CevcdConfig');
+  assert.deepEqual(unread(await configKeysFor('valueConstraintDesigner'), key => accepted.has(key)), []);
 });
 
 test('every translation key in the shipped maps is read by the host', async () => {

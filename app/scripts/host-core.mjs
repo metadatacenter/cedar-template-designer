@@ -239,6 +239,73 @@ export function valueConstraintSource(request, base, { open } = {}) {
   };
 }
 
+/** Host callbacks for `<cedar-embeddable-value-constraint-designer>`: reference search, expansion, and version diff. */
+export function valueConstraintDesignerConfig(request, resourceBase, terminologyBase, fetcher = fetch) {
+  const source = valueConstraintSource(request, resourceBase);
+  const terminologyRoot = terminologyBase ? terminologyBase.replace(/\/+$/, '') : '';
+  return {
+    async searchValueConstraints(query) {
+      const { results } = await source.search(query, {});
+      return results
+        .filter(item => typeof item.version === 'string' && !TextPolicy.isBlank(item.version))
+        .map(item => ({
+          id: item.id,
+          version: item.version,
+          ...(item.name ? { name: item.name } : {}),
+          ...(item.status ? { status: item.status } : {}),
+          ...(item.datatype ? { datatype: item.datatype } : {}),
+        }));
+    },
+    async expandValueConstraint(query) {
+      if (!query.unsavedChanges && query.id) {
+        const params = new URLSearchParams({
+          limit: String(query.limit),
+          offset: String(query.offset),
+        });
+        if (query.filter) params.set('filter', query.filter);
+        if (query.activeOnly) params.set('activeOnly', 'true');
+        if (query.lang) params.set('lang', query.lang);
+        const { data } = await request(
+          `${resourceBase}/value-constraints/${encodeURIComponent(resourcePathId(query.id))}/expand?${params}`,
+        );
+        return data;
+      }
+      if (!terminologyRoot) throw new BackendError(0);
+      const body = {
+        valueConstraints: query.valueConstraints,
+        limit: query.limit,
+        offset: query.offset,
+        ...(query.filter ? { filter: query.filter } : {}),
+        ...(query.activeOnly ? { activeOnly: true } : {}),
+        ...(query.lang ? { lang: query.lang } : {}),
+      };
+      let response;
+      try {
+        response = await fetcher(`${terminologyRoot}/value-constraints/expand`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JsonSourcePolicy.stringify(body),
+        });
+      } catch {
+        throw new BackendError(0);
+      }
+      const text = await response.text();
+      let data = null;
+      if (text) {
+        try { data = JSON.parse(text); } catch { throw new BackendError(response.status, null, { unreadable: true }); }
+      }
+      if (!response.ok) throw new BackendError(response.status, data);
+      return data;
+    },
+    async diffValueConstraints(id, againstId) {
+      const { data } = await request(
+        `${resourceBase}/value-constraints/${encodeURIComponent(resourcePathId(id))}/diff?against=${encodeURIComponent(resourceSelector(againstId))}`,
+      );
+      return data;
+    },
+  };
+}
+
 /** Storage requires explicit empty provenance on new artifacts; the server owns its values. */
 export function storageArtifact(source, creating = false) {
   const result = JsonSourcePolicy.clone(source);

@@ -5,7 +5,7 @@ document.getElementById('back-icon').innerHTML = iconSvg('back');
 document.getElementById('version-icon').innerHTML = iconSvg('new-record');
 const version = encodeURIComponent(window.cedarCacheControl || 'local');
 // The production host is bundled; these imports share one translation/state instance.
-import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, routeFor, nextDraftVersion, workspaceReturn, canEdit, canCreate, createBackend, openingMessage, saveMessage, childSource, valueConstraintSource, saveArtifact, DesignerCoordinator, waitForDesigner } from './host-core.mjs';
+import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, routeFor, nextDraftVersion, workspaceReturn, canEdit, canCreate, createBackend, openingMessage, saveMessage, childSource, valueConstraintSource, valueConstraintDesignerConfig, saveArtifact, DesignerCoordinator, waitForDesigner } from './host-core.mjs';
 import { DesignerPreferenceStore, preferenceScope } from './host-preferences.mjs';
 import { reusableSource, ReusableJournal } from './reusable-artifacts.mjs';
 import { t, counted, detectLanguage, setLanguage, localizeDocument } from './i18n.mjs';
@@ -420,7 +420,18 @@ try {
     designer.language = language;
     // Suppress authoring UI (including the field chooser) until loading and permissions finish.
     designer.readOnly = true;
-    designer.config = { terminologyBaseUrl: config.terminologyBaseUrl, bridgeBaseUrl: config.bridgeBaseUrl };
+    if (route.kind === 'value-constraint') {
+      const valueConstraintDesigner = designer;
+      const vcHost = valueConstraintDesignerConfig(request, config.resourceRestAPI, config.terminologyBaseUrl);
+      valueConstraintDesigner.config = {
+        terminologyBaseUrl: config.terminologyBaseUrl,
+        searchValueConstraints: vcHost.searchValueConstraints,
+        expandValueConstraint: vcHost.expandValueConstraint,
+        diffValueConstraints: vcHost.diffValueConstraints,
+      };
+    } else {
+      designer.config = { terminologyBaseUrl: config.terminologyBaseUrl, bridgeBaseUrl: config.bridgeBaseUrl };
+    }
     if (route.kind !== 'value-constraint') {
       designer.valueConstraintSource = valueConstraintSource(request, config.resourceRestAPI, {
         open: id => {
