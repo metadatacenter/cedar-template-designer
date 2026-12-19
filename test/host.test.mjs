@@ -347,6 +347,6 @@ test('valueConstraintDesignerConfig routes reference search, saved vs unsaved ex
   assert.equal(fetchCalls.length, 1);
   assert.equal(fetchCalls[0].url, 'https://terminology.example/value-constraints/expand');
 
-  await cfg.diffValueConstraints(v2, v1);
-  assert.ok(reqCalls[2].includes('/value-constraints/22222222-2222-4222-8222-222222222222/diff?against=value-constraints%2F11111111-1111-4111-8111-111111111111'));
+  await cfg.diffValueConstraints(v2, v1, 'hu');
+  assert.ok(reqCalls[2].includes('/value-constraints/22222222-2222-4222-8222-222222222222/diff?against=value-constraints%2F11111111-1111-4111-8111-111111111111&lang=hu'));
 });

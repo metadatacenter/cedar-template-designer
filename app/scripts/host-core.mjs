@@ -297,9 +297,10 @@ export function valueConstraintDesignerConfig(request, resourceBase, terminology
       if (!response.ok) throw new BackendError(response.status, data);
       return data;
     },
-    async diffValueConstraints(id, againstId) {
+    async diffValueConstraints(id, againstId, lang) {
+      const langQuery = typeof lang === 'string' && lang.trim() ? `&lang=${encodeURIComponent(lang.trim())}` : '';
       const { data } = await request(
-        `${resourceBase}/value-constraints/${encodeURIComponent(resourcePathId(id))}/diff?against=${encodeURIComponent(resourceSelector(againstId))}`,
+        `${resourceBase}/value-constraints/${encodeURIComponent(resourcePathId(id))}/diff?against=${encodeURIComponent(resourceSelector(againstId))}${langQuery}`,
       );
       return data;
     },
