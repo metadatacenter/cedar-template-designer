@@ -29,7 +29,7 @@ test('a shared delivery is counted once with no separate fallback validator', as
 });
 test('new manifest deliveries cannot escape the page budget', async t => {
   const { root, put, manifest, save } = await fixture(t);
-  const bytes = Buffer.alloc(4100000, 'x');
+  const bytes = Buffer.alloc(4500000, 'x');
   await put('components/another.js', bytes);
   manifest.another = { bundle: 'integration.mjs', delivery: { file: 'another.js', sha256: sha256(bytes) } };
   await save();

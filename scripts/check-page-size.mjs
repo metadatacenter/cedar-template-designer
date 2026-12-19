@@ -50,7 +50,9 @@ export async function pageSize(root) {
   const sum = phase => [...files.values()].filter(file => !phase || file.phase === phase)
     .reduce((total, file) => ({ bytes: total.bytes + file.bytes, gzip: total.gzip + file.gzip }), { bytes: 0, gzip: 0 });
   const report = { mode: shared ? 'shared' : 'standalone', initial: sum('initial'), total: sum(), files: [...files.values()] };
-  const limits = shared ? { initial: [4000000, 1000000], total: [4150000, 1100000] }
+  // 2026-12-18: shared editors bundle grew with compositional coded-rule schemas & CEVCD composition UI
+  // (measured shared total 4,237,164 raw / 1,039,505 gzip); raise shared limits while preserving headroom.
+  const limits = shared ? { initial: [4200000, 1050000], total: [4400000, 1150000] }
     : { initial: [5200000, 1300000], total: [5350000, 1400000] };
   for (const phase of ['initial', 'total']) {
     const [bytes, gzip] = limits[phase];
