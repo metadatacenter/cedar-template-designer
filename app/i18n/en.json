@@ -100,6 +100,7 @@
     "OutdatedBundle": "The local CED bundle is out of date. Rebuild CED and restart Designer.",
     "InvalidChildren": "The repository returned an incomplete child list. Please retry.",
     "InvalidValueConstraints": "The repository returned an incomplete value-constraint list. Please retry.",
+    "ValueConstraintVersionMismatch": "The repository did not return the requested published version of this value constraint.",
     "InvalidImpact": "The server did not provide a valid update assessment. Your changes have been kept.",
     "InvalidValidation": "The server did not provide a complete validation report.",
     "ValidationFailed": "The document did not pass server validation.",

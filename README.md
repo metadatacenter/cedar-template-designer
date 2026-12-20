@@ -128,6 +128,20 @@ data-quality policy. The guard applies even when a client skips the browser asse
 Run `npm run smoke:journey -- pull-versions reusable-publication` and
 `npm run smoke:rest -- pull-versions` from `cedar-development/ops/e2e` after redeployment.
 
+## Value-Constraint Revisions
+
+A field binds a published value constraint at one exact version, and a value constraint can
+reference another in the same way. The host lists a value constraint's revisions from its version
+history, which CEDAR answers as `{ resources: [...] }`, newest first. It reads one revision with
+`?exact_version=` and accepts the answer only when its `@id`, `pav:version` and `bibo:status`
+match the requested identifier, the requested version and `bibo:published`. A deployment that
+ignores the selector answers with whatever revision the identifier names. CED then shows an error
+instead of binding the field, and CEVCD treats the reference as missing.
+
+Search results carry each value constraint's `datatype` once the deployment's search index
+records it. The host passes the value to both designers unchanged. A result from an index built
+before that projection carries none, and its compatibility stays unknown.
+
 ## Verification
 
 `npm test` exercises navigation, permission checks, conditional saving, versioning,

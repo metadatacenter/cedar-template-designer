@@ -1,5 +1,5 @@
 import { JsonSourcePolicy, TextPolicy, parseJson } from './json-policy.mjs';
-import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity } from './resource-address.mjs';
+import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, sameResource } from './resource-address.mjs';
 export { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity };
 import { t } from './i18n.mjs';
 import { DesignerCoordinator, featureDisabledRefusal, ownerOnlyRefusal } from './host-state.mjs';
@@ -183,6 +183,50 @@ export function childSource(request, base) {
   };
 }
 
+/**
+ * A read for one exact revision answered with another. A deployment that ignores the version selector
+ * answers with whatever revision the identifier names, so the host refuses that answer rather than
+ * binding or describing a revision nobody asked for.
+ */
+export class RevisionMismatchError extends Error {
+  constructor() {
+    super(t('Error.ValueConstraintVersionMismatch'));
+    this.name = 'RevisionMismatchError';
+  }
+}
+
+/**
+ * Whether a value-constraint document is the revision an exact read asked for: the same resource, at
+ * that version, and published. Only a published revision can be bound or referenced.
+ */
+export function isRequestedRevision(document, id, version) {
+  return Boolean(document) && typeof document === 'object' && !Array.isArray(document) &&
+    sameResource(document['@id'], id, 'value-constraints') &&
+    document['pav:version'] === version &&
+    document['bibo:status'] === 'bibo:published';
+}
+
+/**
+ * The rows of a version history. CEDAR answers with its standard envelope, `{ resources: [...] }`,
+ * newest first. A bare list and a `versions` list are still read. Any other answer is incomplete, and
+ * so is a row without an identifier, since no revision could be opened from it.
+ */
+function historyRows(data) {
+  const list = Array.isArray(data?.resources) ? data.resources :
+    Array.isArray(data) ? data :
+    Array.isArray(data?.versions) ? data.versions : null;
+  const identity = row => row?.['@id'] ?? row?.id;
+  if (!list || list.some(row => typeof identity(row) !== 'string' || TextPolicy.isBlank(identity(row)))) {
+    throw new Error(t('Error.InvalidValueConstraints'));
+  }
+  return list.map(row => ({
+    id: identity(row),
+    name: row['schema:name'] || row.name || '',
+    version: row['pav:version'] ?? row.version ?? null,
+    publicationStatus: row['bibo:status'] ?? row.publicationStatus ?? null,
+  }));
+}
+
 export function valueConstraintSource(request, base, { open } = {}) {
   return {
     async search(query, { signal, cursor = '0' }) {
@@ -216,24 +260,22 @@ export function valueConstraintSource(request, base, { open } = {}) {
         ...(rows.length && offset + rows.length < data.totalCount ? { nextCursor: String(offset + rows.length) } : {}),
       };
     },
+    /** An exact read rejects with RevisionMismatchError unless the answer is the requested published revision. */
     async load(id, { version, signal } = {}) {
       const query = version ? `?exact_version=${encodeURIComponent(version)}` : '';
-      return (await request(`${base}/value-constraints/${encodeURIComponent(resourcePathId(id))}${query}`, { signal })).data;
+      const { data } = await request(`${base}/value-constraints/${encodeURIComponent(resourcePathId(id))}${query}`, { signal });
+      if (version && !isRequestedRevision(data, id, version)) throw new RevisionMismatchError();
+      return data;
     },
     async versions(id, { signal } = {}) {
+      let data;
       try {
-        const { data } = await request(`${base}/value-constraints/${encodeURIComponent(resourcePathId(id))}/versions`, { signal });
-        const list = Array.isArray(data) ? data : Array.isArray(data?.versions) ? data.versions : [];
-        return list.map(row => ({
-          id: row['@id'] || row.id,
-          name: row['schema:name'] || row.name || '',
-          version: row['pav:version'] ?? row.version ?? null,
-          publicationStatus: row['bibo:status'] ?? row.publicationStatus ?? null,
-        }));
+        ({ data } = await request(`${base}/value-constraints/${encodeURIComponent(resourcePathId(id))}/versions`, { signal }));
       } catch (error) {
         if (error instanceof BackendError && (error.status === 403 || error.status === 404)) return null;
         throw error;
       }
+      return historyRows(data);
     },
     ...(open ? { open } : {}),
   };
@@ -262,14 +304,16 @@ export function valueConstraintDesignerConfig(request, resourceBase, terminology
     },
     /*
      * The name, description and status of a referenced revision, which the artifact does not store.
-     * A revision that no longer exists resolves null. A revision the user may not read rejects with
-     * its 403, so the designer can name it as private.
+     * A revision that no longer exists resolves null, and so does an answer that is not the requested
+     * published revision. A revision the user may not read rejects with its 403, so the designer can
+     * name it as private.
      */
     async loadValueConstraint(id, version) {
       let data;
       try {
         data = await source.load(id, { version });
       } catch (error) {
+        if (error instanceof RevisionMismatchError) return null;
         if (error instanceof BackendError && error.status === 404) return null;
         throw error;
       }

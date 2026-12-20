@@ -1,6 +1,8 @@
 const COLLECTIONS = 'folders|templates|template-elements|template-fields|template-instances|value-constraints';
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 const TYPED = new RegExp(`^(${COLLECTIONS})/(${UUID})$`);
+const BARE = new RegExp(`^${UUID}$`);
+const ABSOLUTE = /^https?:\/\//;
 
 /** The base this deployment mints identities on, such as https://repo.metadatacenter.org/. */
 let deploymentBase = null;
@@ -45,6 +47,21 @@ export function resourceIri(id, example) {
   if (!TYPED.test(id)) return id;
   const base = deploymentBase ?? example.match(new RegExp(`^(https?://[^/]+/)(?:${COLLECTIONS})/`))?.[1];
   return base ? base + id : id;
+}
+
+/**
+ * Whether two identifiers address the same resource in a collection. Either may be a full identity,
+ * a typed selector such as `value-constraints/<uuid>`, or the bare UUID a REST path carries. The
+ * server expands a selector onto its own base, so a selector stands for the identity on the
+ * deployment's base or, while that base is unknown, on the base of the full identity it is compared
+ * with. An identity on any other base is a different resource.
+ */
+export function sameResource(a, b, collection) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a.trim() || !b.trim()) return false;
+  if (a === b) return true;
+  const example = [a, b].find(id => ABSOLUTE.test(id)) ?? '';
+  const expand = id => resourceIri(BARE.test(id) ? `${collection}/${id}` : resourceSelector(id), example);
+  return expand(a) === expand(b);
 }
 
 /**

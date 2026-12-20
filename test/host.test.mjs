@@ -284,7 +284,8 @@ test('value-constraint routes, nextDraftVersion, valueConstraintSource, and deta
     if (url.endsWith('/versions')) {
       return { data: [{ '@id': vcId, 'schema:name': 'Code', 'pav:version': '1.0.0', 'bibo:status': 'bibo:published' }] };
     }
-    return { data: { '@id': vcId, 'schema:name': 'Code' } };
+    // An exact read is accepted only as the requested published revision.
+    return { data: { '@id': vcId, 'schema:name': 'Code', 'pav:version': '1.0.0', 'bibo:status': 'bibo:published' } };
   };
   const src = valueConstraintSource(fakeReq, base);
   const page = await src.search('code', { signal: new AbortController().signal });

@@ -100,6 +100,7 @@
     "OutdatedBundle": "A helyi CED-csomag elavult. Építse újra a CED-et, és indítsa újra a Designert.",
     "InvalidChildren": "Az adattár hiányos gyermeklistát adott vissza. Próbálja újra.",
     "InvalidValueConstraints": "Az adattár hiányos értékmegkötés-listát adott vissza. Próbálja újra.",
+    "ValueConstraintVersionMismatch": "Az adattár nem az értékmegkötés kért közzétett verzióját adta vissza.",
     "InvalidImpact": "A kiszolgáló nem adott érvényes frissítési értékelést. A módosításai megmaradtak.",
     "InvalidValidation": "A kiszolgáló nem adott teljes érvényesítési jelentést.",
     "ValidationFailed": "A dokumentum nem felelt meg a kiszolgáló érvényesítésének.",
