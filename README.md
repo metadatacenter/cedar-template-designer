@@ -43,8 +43,10 @@ When all three packages provide `integration.mjs`, staging uses Angular's produc
 to combine their already compiled modules into `cedar-editors.js`. Angular, RxJS, translations and
 model code are resolved once; application injectors and per-element configuration remain separate.
 The input manifests must agree with the host's exact runtime versions and model content digest.
-The output manifest records both the input modules and the shared script. The script is loaded once,
-with a content digest in its URL. `dist/editors/browser-stats.json` records the dependency graph.
+The output manifest records the input modules, the shared script and its content-addressed assets.
+The shared script registers CEE first so field summaries are available when CED starts. It starts
+the terminology controls in parallel with CED using the same runtime bindings. Both scripts count
+toward the initial page budget. The value constraint route waits for its own controls. `dist/editors/browser-stats.json` records the dependency graph.
 
 Existing registry packages without integration modules, or explicit local bundle overrides, retain
 the standalone staging path. Neither CEE nor CED changes its default package entry or standalone
@@ -59,7 +61,7 @@ is propagated with the inventory helper in the
 Do not remove the digest check: equal version labels alone do not establish equal model code.
 
 `npm run check:size` measures the manifest's actual deliveries once, the host scripts and imported
-styles, and the deferred schema-validator fallback. Staging and native startup enforce separate raw
+styles, font subsets and deferred RDF processors. Staging and native startup enforce separate raw
 and gzip limits for shared and standalone delivery. `app/components/page-size.json` records the files
 and totals; the shared browser journey checks that observed JavaScript/CSS requests are covered.
 

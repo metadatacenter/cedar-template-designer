@@ -44,7 +44,7 @@ export async function pageSize(root) {
     if (entry.delivery) {
       await deliveryAssets(resolve(app, 'components'), entry.delivery);
       for (const [asset, metadata] of Object.entries(entry.delivery.assets ?? {}))
-        await add(`components/${assetName(asset)}`, 'deferred', metadata.sha256);
+        await add(`components/${assetName(asset)}`, asset.startsWith('cedar-terminology-') ? 'initial' : 'deferred', metadata.sha256);
     }
   }
   const sum = phase => [...files.values()].filter(file => !phase || file.phase === phase)

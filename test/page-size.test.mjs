@@ -48,6 +48,16 @@ test('external font subsets count toward the total and must exist', async t => {
   const report = await pageSize(root);
   assert.equal(report.files.find(file => file.path.endsWith('subset.woff2')).phase, 'deferred');
 });
+test('the parallel terminology script counts once against the initial page budget', async t => {
+  const { root, put, manifest, save } = await fixture(t);
+  const name = 'cedar-terminology-123456abcdef.js', bytes = Buffer.from('// picker');
+  for (const entry of Object.values(manifest)) entry.delivery.assets = { [name]: { bytes: bytes.length, sha256: sha256(bytes) } };
+  await save();
+  await put(`components/${name}`, bytes);
+  const report = await pageSize(root);
+  assert.deepEqual(report.files.filter(file => file.path.endsWith(name)).map(file => file.phase), ['initial']);
+});
+
 test('deferred RDF processors are counted once and must match their manifest', async t => {
   const { root, put, manifest, save } = await fixture(t);
   const name = 'cedar-rdf-jsonld-123456abcdef.js', bytes = Buffer.from('// RDF processor');

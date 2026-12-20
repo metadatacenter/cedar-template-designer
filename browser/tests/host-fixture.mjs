@@ -129,7 +129,7 @@ export async function host(page, kind='template', mode='edit', allowed=true, ini
   });
   // The host takes its language from the browser's preferences.
   await page.addInitScript(language=>Object.defineProperty(navigator,'languages',{get:()=>[language]}),state.language);
-  await page.goto(`${ORIGIN}/${kind}s/${mode}${mode==='edit'?`/${state.item}`:''}`);
+  await page.goto(`${ORIGIN}/${kind}s/${mode}${mode==='edit'?`/${state.item}`:''}`, { waitUntil: state.waitUntil ?? 'load' });
   if(state.brokenLoad||state.loadedId!==state.item||state.unreadable||state.openingFailure||state.designerValidates===false){
     await expect(page.locator('#state')).toHaveText(text(state.language,'State.LoadFailed'));return state;
   }

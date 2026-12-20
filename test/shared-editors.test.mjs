@@ -3,8 +3,19 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { integrationInputs, sha256 } from '../scripts/shared-editors.mjs';
+import { integrationInputs, sha256, splitTerminology } from '../scripts/shared-editors.mjs';
 import { modelRuntimeSha256 } from '../scripts/model-runtime.mjs';
+
+test('the terminology asset receives the linked runtime bindings, including aliases, in order', async () => {
+  const { loader, bytes, file } = await splitTerminology(
+    'import { a as angular, b } from "./runtime.js"; import { c } from "./translation.js"; angular(b, c);');
+  assert.ok(loader.includes('script.cedarDependencies = [angular,b,c]'));
+  assert.ok(loader.includes(file));
+  assert.equal(file, `cedar-terminology-${sha256(bytes).slice(0, 12)}.js`);
+  assert.doesNotMatch(bytes.toString(), /runtime\.js|translation\.js/);
+  await assert.rejects(splitTerminology('import app from "./runtime.js"; app();'), /named imports/);
+  await assert.rejects(splitTerminology('import {x} from "./runtime.js";'), /Missing/);
+});
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'ced-shared-'));

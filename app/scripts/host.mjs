@@ -357,14 +357,15 @@ async function loadScript(name, digest, file = `${name}.js`) {
   });
 }
 /** A file the page needs before it can open, read whole or refused with the reason given. */
-async function readJson(url, failure, options) {
+async function readJson(request, failure) {
   let response;
-  try { response = await fetch(url, options); } catch { throw new Error(t('Error.Unreachable')); }
+  try { response = await request; } catch { throw new Error(t('Error.Unreachable')); }
   if (!response.ok) throw new Error(t(failure));
   try { return await response.json(); } catch { throw new Error(t(failure)); }
 }
 async function loadComponents() {
-  const manifest = await readJson(`components/manifest.json?v=${version}`, 'Error.ManifestLoad', { cache: 'no-store' });
+  const manifest = await readJson(window.cedarEditorManifest ??
+    fetch(`components/manifest.json?v=${version}`, { cache: 'no-store' }), 'Error.ManifestLoad');
   const loadedScripts = new Set();
   for (const name of ['cedar-embeddable-editor', 'cedar-embeddable-value-constraint-designer', 'cedar-embeddable-designer']) {
     const entry = manifest?.[name];
@@ -384,7 +385,7 @@ try {
   // window shortens the heading with an ellipsis, so its title holds the whole of it.
   const titleKind = route.kind === 'value-constraint' ? 'valueConstraint' : route.kind;
   ui.title.textContent = ui.title.title = t(`Header.Title.${titleKind}`);
-  config = await readJson(`config/host.json?v=${version}`, 'Error.ConfigurationLoad');
+  config = await readJson(fetch(`config/host.json?v=${version}`), 'Error.ConfigurationLoad');
   useDeploymentApi(config.resourceRestAPI);
   const params = new URLSearchParams(location.search);
   folderId = params.get('folderId');

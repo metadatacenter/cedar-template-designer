@@ -8,6 +8,12 @@
   <link href="favicon.ico" rel="icon">
   <script src="config/version.js"></script>
   <script>
+    // Start the public manifest while the browser loads the host and sign-in modules.
+    // The host handles failures and opens the editor only after checking access.
+    const manifestVersion = encodeURIComponent(window.cedarCacheControl || 'local');
+    window.cedarEditorManifest = fetch(`components/manifest.json?v=${manifestVersion}`, { cache: 'no-store' });
+    window.cedarEditorManifest.catch(() => {});
+
     // Register the versioned stylesheet before the body can paint unstyled.
     const style = document.createElement('link');
     style.rel = 'stylesheet';

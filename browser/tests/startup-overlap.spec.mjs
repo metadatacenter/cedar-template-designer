@@ -1,6 +1,25 @@
 import {test, expect} from '@playwright/test';
 import {host} from './host-fixture.mjs';
 
+test('the public manifest download overlaps configuration and is reused on opening', async ({page}) => {
+  let release;
+  const config = new Promise(resolve => { release = resolve; });
+  const requests = [];
+  page.on('request', request => requests.push(new URL(request.url()).pathname));
+  const opening = host(page, 'template', 'create', true, {
+    waitForOpening: path => path === '/config/host.json' ? config : undefined,
+  });
+  try {
+    await expect.poll(() => requests).toContain('/components/manifest.json');
+    await expect.poll(() => requests).toContain('/config/host.json');
+    expect(requests.filter(path => path.startsWith('/api/'))).toEqual([]);
+  } finally {
+    release();
+    await opening;
+  }
+  expect(requests.filter(path => path === '/components/manifest.json')).toHaveLength(1);
+});
+
 for (const allowed of [true, false]) {
   test(`downloads components during sign-in and overlaps reads without exposing ${allowed ? 'writable' : 'denied'} content early`, async ({page}) => {
     let releaseProfile, releaseReport;
