@@ -47,7 +47,18 @@
       "id": "designer.discard",
       "name": "Discard Unsaved Designer Changes",
       "parent": "designer.confirmations",
-      "section": "Confirmation / Warning / Error"
+      "section": "Confirmation / Warning / Error",
+      "contract": "dialog",
+      "selector": "#confirm-dialog",
+      "scenario": "confirm",
+      "states": ["open"],
+      "source": [
+        {
+          "file": "app/index.html",
+          "anchor": "id=\"confirm-dialog\""
+        }
+      ],
+      "test": "browser/tests/surfaces.spec.mjs"
     },
     {
       "id": "designer.host",

@@ -91,7 +91,7 @@ for(const {kind,mode,language,edited,outcome} of cases)
       await expect(message).toHaveText('');
       expect(await designerName()).toBe(name);
       await expect(save).toBeEnabled();await expect(reload).toBeHidden();
-      await expect(check).toBeHidden();await expect(recheck).toBeHidden();await expect(page.locator('#draft-offer')).toBeHidden();
+      await expect(check).toBeHidden();await expect(recheck).toBeHidden();
       // A create puts the identity it minted. A new version names the draft identity it asks for.
       const created=mode==='create'?state.writes[0].body['@id']:undefined;
       expect(state.writes).toEqual([{
@@ -164,24 +164,6 @@ test('a new version refused for validation is corrected and then created once, u
   expect(state.writes[1].draftId).toBe(state.writes[0].draftId);
 });
 
-test('a new version refused permission is restored after a reload, still guarded, without another write',async({page})=>{
-  const state=await host(page,'template','edit',true,{impact:{canBeUpdated:false}});
-  state.failure={status:403,json:{message:SERVER_MESSAGE}};
-  await edit(page,'Refused version');await saveNewVersion(page);
-  await expect(page.locator('#message')).toHaveText(text('en','Error.Forbidden'));
-  await expect(page.locator('#recheck-access')).toBeVisible();await expect(page.locator('#check-save')).toBeHidden();
-  page.on('dialog',dialog=>dialog.accept());await page.reload();
-  await expect(page.locator('#draft-offer')).toBeVisible();
-  await expect(page.locator('#check-save')).toBeHidden();await expect(page.locator('#recheck-access')).toBeHidden();
-  await page.locator('#restore-draft').click();
-  await expect(page.locator('#message')).toHaveText(text('en','Draft.RestoredRecheckAccess'));
-  await expect(page.locator('#state')).toHaveText(text('en','State.SavingBlocked'));
-  expect(await page.locator('#editor > *').evaluate(el=>el.currentArtifact['schema:name'])).toBe('Refused version');
-  await expect(page.locator('#save')).toBeDisabled();
-  await expect(page.locator('#recheck-access')).toBeVisible();await expect(page.locator('#check-save')).toBeHidden();
-  expect(state.writes).toHaveLength(1);
-});
-
 // Only the template's owner may create a new version, and the server refuses anyone else with a 403
 // under its own key. Nothing was stored and no recovery can lift that refusal, so the page keeps the edits
 // and Save and offers no recovery control. Any other 403 on that request still refuses access, and a
@@ -194,7 +176,7 @@ const VERSIONING_REFUSALS={
   ...Object.fromEntries(['publishOnlyDraft','createDraftOnlyFromPublished','versioningOnlyOnLatest','nonVersionedArtifactType']
     .map(errorKey=>[`as ${errorKey}`,{status:400,json:{errorKey}}])),
 };
-const RECOVERY_CONTROLS='#check-save, #recheck-access, #sign-in-again, #reload, #draft-offer, #server-issues';
+const RECOVERY_CONTROLS='#check-save, #recheck-access, #sign-in-again, #reload, #server-issues';
 function versioningRefusal(answer,language){
   const say=(key,params)=>text(language,key,params);
   if(answer.json.errorKey==='versioningOnlyByOwner')return {message:say('Error.VersioningOnlyByOwner'),access:false};
@@ -226,7 +208,7 @@ for(const [label,answer] of Object.entries(VERSIONING_REFUSALS)){
         await expect(save).toBeEnabled();
         // Every control is present to be hidden, so the check cannot pass by matching nothing.
         const recovery=page.locator(RECOVERY_CONTROLS);
-        await expect(recovery).toHaveCount(6);
+        await expect(recovery).toHaveCount(5);
         for(const control of await recovery.all())await expect(control).toBeHidden();
       }
       expect(state.writes).toEqual([{path:'/api/template-drafts/item',
@@ -234,31 +216,13 @@ for(const [label,answer] of Object.entries(VERSIONING_REFUSALS)){
     });
 }
 
-test('a new version refused to anyone but the owner restores after a reload as ordinary unsaved work',async({page})=>{
-  const state=await host(page,'template','edit',true,{impact:{canBeUpdated:false}});
-  state.failure={status:403,json:OWNER_ONLY};
-  await edit(page,'Refused version');await saveNewVersion(page);
-  await expect(page.locator('#message')).toHaveText(text('en','Error.VersioningOnlyByOwner'));
-  page.on('dialog',dialog=>dialog.accept());await page.reload();
-  await expect(page.locator('#draft-offer')).toBeVisible();
-  await page.locator('#restore-draft').click();
-  await expect(page.locator('#message')).toHaveText(text('en','Draft.Restored'));
-  expect(await page.locator('#editor > *').evaluate(el=>el.currentArtifact['schema:name'])).toBe('Refused version');
-  await expect(page.locator('#state')).toHaveText('Modified');
-  await expect(page.locator('#save')).toBeEnabled();
-  // Every control is present to be hidden, so the check cannot pass by matching nothing.
-  await expect(page.locator(RECOVERY_CONTROLS)).toHaveCount(6);
-  for(const control of await page.locator(RECOVERY_CONTROLS).all())await expect(control).toBeHidden();
-  expect(state.writes).toHaveLength(1);
-});
-
 // Recovery controls are exceptional, so none appears while a page opens, stays unchanged, is edited and saved.
 for(const kind of Object.keys(COLLECTIONS))for(const mode of ['create','edit'])
   test(`${kind} ${mode} offers no recovery control on a fresh, unchanged or ordinarily edited page`,async({page})=>{
     const state=await host(page,kind,mode);
-    const recovery=page.locator('#check-save, #recheck-access, #draft-offer, #sign-in-again, #reload, #server-issues');
+    const recovery=page.locator('#check-save, #recheck-access, #sign-in-again, #reload, #server-issues');
     // Every control is present to be hidden, so the check cannot pass by matching nothing.
-    const absent=async()=>{await expect(recovery).toHaveCount(6);for(const control of await recovery.all())await expect(control).toBeHidden();};
+    const absent=async()=>{await expect(recovery).toHaveCount(5);for(const control of await recovery.all())await expect(control).toBeHidden();};
     await absent();
     await edit(page,'Ordinary edit');await expect(page.locator('#state')).toHaveText('Modified');await absent();
     await page.locator('#save').click();await expect(page.locator('#state')).toHaveText('Saved');await absent();

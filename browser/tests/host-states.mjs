@@ -10,6 +10,7 @@ import {host, edit, text} from './host-fixture.mjs';
 export const EXCLUDED = [
   'cedar-embeddable-designer',
   'cedar-embeddable-field-designer',
+  'cedar-embeddable-value-constraint-designer',
   'cedar-embeddable-editor',
   'cedar-embeddable-field',
   'cedar-embeddable-term-picker',
@@ -29,14 +30,6 @@ export async function saveMeets(page, failure, initial = {}) {
   await expect.poll(() => state.writes.length).toBeGreaterThan(0);
   return state;
 }
-/** A template whose edit was retained, offered again after a reload. */
-export async function draftOffer(page) {
-  await host(page);
-  await edit(page, 'Retained author work');
-  page.on('dialog', dialog => dialog.accept());
-  await page.reload();
-  await expect(page.locator('#draft-offer')).toBeVisible();
-}
 /** Server findings listed after a save the server refused, with the list open. */
 export async function findingsOpen(page) {
   await saveMeets(page, {status: 400, json: {message: 'Validation failed', objects: {validationReport: {errors: [
@@ -53,6 +46,12 @@ export async function versionDialog(page) {
   await edit(page, 'Submitted');
   await page.locator('#save').click();
   await expect(page.locator('#version-dialog')).toBeVisible();
+}
+/** The discard confirmation, open when leaving with unsaved changes. */
+export async function confirmDialog(page) {
+  await modified(page);
+  await page.locator('#back').click();
+  await expect(page.locator('#confirm-dialog')).toBeVisible();
 }
 /** A template with an edit, so that Save is offered. */
 export async function modified(page) {
@@ -162,6 +161,7 @@ export const states = {
     await expect(page.locator('#server-issues li')).toHaveCount(40);
   },
   'version dialog': versionDialog,
+  'confirm dialog': confirmDialog,
   'save declined': async page => {
     await versionDialog(page);
     await page.locator('#version-dialog button[value=cancel]').click();
@@ -232,67 +232,6 @@ export const states = {
     state.stored.set('item', {json: state.writes[0].body, etag: '"saved"'});
     await page.locator('#check-save').click();
     await expect(message(page)).toHaveText(text('en', 'Message.SaveConfirmed'));
-  },
-  // Retained work offered after a reload, as the draft suite drives it.
-  'draft offer': draftOffer,
-  'draft offer while opening': async page => {
-    await host(page);
-    await edit(page, 'Draft while opening');
-    let release;
-    const gate = new Promise(resolve => { release = resolve; });
-    await page.route('**/api/templates/item/report', async route => { await gate; await route.fallback(); });
-    page.on('dialog', dialog => dialog.accept());
-    await page.reload({waitUntil: 'domcontentloaded'});
-    await page.locator('#editor > *').waitFor({state: 'attached'});
-    await page.locator('#editor > *').evaluate(designer => designer.dispatchEvent(new CustomEvent('artifactChange')));
-    await expect(page.locator('#restore-draft')).toBeDisabled();
-    return () => release();
-  },
-  // A new field's retained draft holds its type chooser back, so the offer stays reachable.
-  'new field draft offer': async page => {
-    await host(page, 'field', 'create');
-    await edit(page, 'Retained new field');
-    page.on('dialog', dialog => dialog.accept());
-    await page.reload();
-    await expect(page.locator('#draft-offer')).toBeVisible();
-    await expect(page.locator('.chooser')).toHaveCount(0);
-  },
-  'draft restored': async page => {
-    await draftOffer(page);
-    await page.locator('#restore-draft').click();
-    await expect(page.locator('#draft-offer')).toBeHidden();
-    expect(await designerName(page)).toBe('Retained author work');
-  },
-  'unresolved create offered': async page => {
-    const state = await host(page, 'template', 'create');
-    await edit(page);
-    state.failure = 'network';
-    await page.locator('#save').click();
-    await expect(page.locator('#state')).toHaveText(text('en', 'State.SaveUnconfirmed'));
-    page.on('dialog', dialog => dialog.accept());
-    await page.reload();
-    await page.locator('#discard-draft').click();
-    await expect(message(page)).toHaveText(text('en', 'Draft.UnknownCreate'));
-  },
-  'unresolved create restored': async page => {
-    await states['unresolved create offered'](page);
-    await page.locator('#restore-draft').click();
-    await expect(message(page)).toHaveText(text('en', 'Draft.RestoredCheckSave'));
-  },
-  'draft not retained': async page => {
-    await saveMeets(page, {status: 401, json: {message: 'Expired'}});
-    await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('Full'); }; });
-    await page.locator('#sign-in-again').click();
-    await expect(page.locator('#draft-storage-error')).toBeVisible();
-  },
-  'draft after a failed opening': async page => {
-    const state = await host(page);
-    await edit(page, 'Retained through report');
-    state.openingFailure = {request: 'report', answer: route => route.fulfill({status: 503, json: {message: 'Unavailable'}})};
-    page.on('dialog', dialog => dialog.accept());
-    await page.reload();
-    await expect(page.locator('#state')).toHaveText('Unable to load');
-    await expect(page.locator('#draft-offer')).toBeVisible();
   },
 };
 

@@ -1,30 +1,36 @@
 import { JsonSourcePolicy, TextPolicy, parseJson } from './json-policy.mjs';
-import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity } from './resource-address.mjs';
+import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, sameResource } from './resource-address.mjs';
 export { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity };
 import { t } from './i18n.mjs';
-import { DesignerCoordinator, ownerOnlyRefusal } from './host-state.mjs';
+import { DesignerCoordinator, featureDisabledRefusal, ownerOnlyRefusal } from './host-state.mjs';
 export { DesignerCoordinator };
 
-/** Angular registers CED asynchronously after its script has loaded. Bound that wait. */
-export function waitForDesigner(registry, timeoutMs = 30000) {
+/** Angular registers each embeddable designer asynchronously after its script has loaded. Bound that wait. */
+export function waitForDesigner(registry, timeoutMs = 30000, elementName = 'cedar-embeddable-designer') {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(t('Error.OutdatedBundle'))), timeoutMs);
-    registry.whenDefined('cedar-embeddable-designer').then(() => {
+    registry.whenDefined(elementName).then(() => {
       clearTimeout(timer); resolve();
     }, error => { clearTimeout(timer); reject(error); });
   });
 }
 
 export function routeFor(pathname) {
-  const match = /^\/(templates|elements|fields)\/(create|edit)(?:\/(.+))?\/?$/.exec(pathname);
+  const match = /^\/(templates|elements|fields|value-constraints)\/(create|edit)(?:\/(.+))?\/?$/.exec(pathname);
   if (!match || (match[2] === 'edit' && !match[3]) || (match[2] === 'create' && match[3])) {
     throw new Error(t('Error.UnknownRoute'));
   }
   return {
-    kind: { templates: 'template', elements: 'element', fields: 'field' }[match[1]],
-    collection: { templates: 'templates', elements: 'template-elements', fields: 'template-fields' }[match[1]],
+    kind: { templates: 'template', elements: 'element', fields: 'field', 'value-constraints': 'value-constraint' }[match[1]],
+    collection: { templates: 'templates', elements: 'template-elements', fields: 'template-fields', 'value-constraints': 'value-constraints' }[match[1]],
     id: match[3] ? decodeURIComponent(match[3]).replace(/^(https?):\/(?!\/)/, '$1://') : null,
   };
+}
+
+export function nextDraftVersion(currentVersion) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(currentVersion ?? '').trim());
+  if (!match) return '0.0.2';
+  return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
 }
 
 export function workspaceReturn(base, requested, folderId) {
@@ -61,6 +67,7 @@ export class BackendError extends Error {
       status === 412 ? t('Error.Conflict') :
       status === 401 ? t('Error.SessionExpired') :
       ownerOnlyRefusal({ status, data }) ? t('Error.VersioningOnlyByOwner') :
+      featureDisabledRefusal({ status, data }) ? null :
       status === 403 ? t('Error.Forbidden') : null;
     const serverMessage = named === null ? data?.message || data?.errorMessage : undefined;
     super(named ?? t('Error.RequestFailed', { status, detail: serverMessage || t('Error.EditsKept') }));
@@ -176,6 +183,206 @@ export function childSource(request, base) {
   };
 }
 
+/**
+ * A read for one exact revision answered with another. A deployment that ignores the version selector
+ * answers with whatever revision the identifier names, so the host refuses that answer rather than
+ * binding or describing a revision nobody asked for.
+ */
+export class RevisionMismatchError extends Error {
+  constructor() {
+    super(t('Error.ValueConstraintVersionMismatch'));
+    this.name = 'RevisionMismatchError';
+  }
+}
+
+/**
+ * Whether a value-constraint document is the revision an exact read asked for: the same resource, at
+ * that version, and published. Only a published revision can be bound or referenced.
+ */
+export function isRequestedRevision(document, id, version) {
+  return Boolean(document) && typeof document === 'object' && !Array.isArray(document) &&
+    sameResource(document['@id'], id, 'value-constraints') &&
+    document['pav:version'] === version &&
+    document['bibo:status'] === 'bibo:published';
+}
+
+/**
+ * The rows of a version history. CEDAR answers with its standard envelope, `{ resources: [...] }`,
+ * newest first. A bare list and a `versions` list are still read. Any other answer is incomplete, and
+ * so is a row without an identifier, since no revision could be opened from it.
+ */
+function historyRows(data) {
+  const list = Array.isArray(data?.resources) ? data.resources :
+    Array.isArray(data) ? data :
+    Array.isArray(data?.versions) ? data.versions : null;
+  const identity = row => row?.['@id'] ?? row?.id;
+  if (!list || list.some(row => typeof identity(row) !== 'string' || TextPolicy.isBlank(identity(row)))) {
+    throw new Error(t('Error.InvalidValueConstraints'));
+  }
+  return list.map(row => ({
+    id: identity(row),
+    name: row['schema:name'] || row.name || '',
+    version: row['pav:version'] ?? row.version ?? null,
+    publicationStatus: row['bibo:status'] ?? row.publicationStatus ?? null,
+  }));
+}
+
+export function valueConstraintSource(request, base, { open } = {}) {
+  return {
+    async search(query, { signal, cursor = '0', datatypes } = {}) {
+      const offset = Number(cursor);
+      if (!Number.isSafeInteger(offset) || offset < 0) throw new Error(t('Error.InvalidSearchCursor'));
+      const params = new URLSearchParams({
+        q: query,
+        resource_types: 'value-constraint',
+        publication_status: 'bibo:published',
+        limit: '25',
+        offset: String(offset),
+      });
+      // The resource server matches any of the listed datatypes; an unfiltered search omits the parameter.
+      if (Array.isArray(datatypes) && datatypes.length > 0) params.set('datatype', datatypes.join(','));
+      const { data } = await request(`${base}/search?${params}`, { signal });
+      const rows = data?.resources;
+      if (!Array.isArray(rows) || !Number.isSafeInteger(data.totalCount) || data.totalCount < rows.length) {
+        throw new Error(t('Error.InvalidValueConstraints'));
+      }
+      const results = rows
+        .filter(row => row && typeof row['@id'] === 'string' && !TextPolicy.isBlank(row['@id']) &&
+          row.resourceType === 'value-constraint' && row['bibo:status'] === 'bibo:published')
+        .map(row => ({
+          id: row['@id'],
+          name: row['schema:name'] || row['@id'],
+          description: row['schema:description'] ?? null,
+          version: row['pav:version'] ?? null,
+          status: row['bibo:status'] ?? null,
+          datatype: row.datatype ?? null,
+        }));
+      return {
+        results,
+        ...(rows.length && offset + rows.length < data.totalCount ? { nextCursor: String(offset + rows.length) } : {}),
+      };
+    },
+    /** An exact read rejects with RevisionMismatchError unless the answer is the requested published revision. */
+    async load(id, { version, signal } = {}) {
+      const query = version ? `?exact_version=${encodeURIComponent(version)}` : '';
+      const { data } = await request(`${base}/value-constraints/${encodeURIComponent(resourcePathId(id))}${query}`, { signal });
+      if (version && !isRequestedRevision(data, id, version)) throw new RevisionMismatchError();
+      return data;
+    },
+    async versions(id, { signal } = {}) {
+      let data;
+      try {
+        ({ data } = await request(`${base}/value-constraints/${encodeURIComponent(resourcePathId(id))}/versions`, { signal }));
+      } catch (error) {
+        if (error instanceof BackendError && (error.status === 403 || error.status === 404)) return null;
+        throw error;
+      }
+      return historyRows(data);
+    },
+    ...(open ? { open } : {}),
+  };
+}
+
+/**
+ * Host callbacks for `<cedar-embeddable-value-constraint-designer>`: reference search, reading and
+ * opening a referenced revision, expansion, and version diff.
+ */
+export function valueConstraintDesignerConfig(request, resourceBase, terminologyBase, fetcher = fetch, { open } = {}) {
+  const source = valueConstraintSource(request, resourceBase);
+  const terminologyRoot = terminologyBase ? terminologyBase.replace(/\/+$/, '') : '';
+  return {
+    async searchValueConstraints(query) {
+      // CEVCD references and excludes only coded value constraints.
+      const { results } = await source.search(query, { datatypes: ['iri'] });
+      return results
+        .filter(item => typeof item.version === 'string' && !TextPolicy.isBlank(item.version))
+        .map(item => ({
+          id: item.id,
+          version: item.version,
+          ...(item.name ? { name: item.name } : {}),
+          ...(typeof item.description === 'string' && !TextPolicy.isBlank(item.description) ? { description: item.description } : {}),
+          ...(item.status ? { status: item.status } : {}),
+          ...(item.datatype ? { datatype: item.datatype } : {}),
+        }));
+    },
+    /*
+     * The name, description and status of a referenced revision, which the artifact does not store.
+     * A revision that no longer exists resolves null, and so does an answer that is not the requested
+     * published revision. A revision the user may not read rejects with its 403, so the designer can
+     * name it as private.
+     */
+    async loadValueConstraint(id, version) {
+      let data;
+      try {
+        data = await source.load(id, { version });
+      } catch (error) {
+        if (error instanceof RevisionMismatchError) return null;
+        if (error instanceof BackendError && error.status === 404) return null;
+        throw error;
+      }
+      if (!data || typeof data !== 'object') return null;
+      const text = value => (typeof value === 'string' && !TextPolicy.isBlank(value) ? value : null);
+      return {
+        id: text(data['@id']) ?? id,
+        version: text(data['pav:version']) ?? version ?? '',
+        name: text(data['schema:name']) ?? '',
+        description: text(data['schema:description']),
+        status: text(data['bibo:status']),
+        datatype: text(data._valueConstraints?.datatype),
+      };
+    },
+    ...(open ? { openValueConstraint: open } : {}),
+    async expandValueConstraint(query) {
+      if (!query.unsavedChanges && query.id) {
+        const params = new URLSearchParams({
+          limit: String(query.limit),
+          offset: String(query.offset),
+        });
+        if (query.filter) params.set('filter', query.filter);
+        if (query.activeOnly) params.set('activeOnly', 'true');
+        if (query.lang) params.set('lang', query.lang);
+        const { data } = await request(
+          `${resourceBase}/value-constraints/${encodeURIComponent(resourcePathId(query.id))}/expand?${params}`,
+        );
+        return data;
+      }
+      if (!terminologyRoot) throw new BackendError(0);
+      const body = {
+        valueConstraints: query.valueConstraints,
+        limit: query.limit,
+        offset: query.offset,
+        ...(query.filter ? { filter: query.filter } : {}),
+        ...(query.activeOnly ? { activeOnly: true } : {}),
+        ...(query.lang ? { lang: query.lang } : {}),
+      };
+      let response;
+      try {
+        response = await fetcher(`${terminologyRoot}/value-constraints/expand`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JsonSourcePolicy.stringify(body),
+        });
+      } catch {
+        throw new BackendError(0);
+      }
+      const text = await response.text();
+      let data = null;
+      if (text) {
+        try { data = JSON.parse(text); } catch { throw new BackendError(response.status, null, { unreadable: true }); }
+      }
+      if (!response.ok) throw new BackendError(response.status, data);
+      return data;
+    },
+    async diffValueConstraints(id, againstId, lang) {
+      const langQuery = typeof lang === 'string' && lang.trim() ? `&lang=${encodeURIComponent(lang.trim())}` : '';
+      const { data } = await request(
+        `${resourceBase}/value-constraints/${encodeURIComponent(resourcePathId(id))}/diff?against=${encodeURIComponent(resourceSelector(againstId))}${langQuery}`,
+      );
+      return data;
+    },
+  };
+}
+
 /** Storage requires explicit empty provenance on new artifacts; the server owns its values. */
 export function storageArtifact(source, creating = false) {
   const result = JsonSourcePolicy.clone(source);
@@ -204,11 +411,12 @@ export function storageArtifact(source, creating = false) {
  * and a retry under it cannot store a second artifact. While the deployment's base is unknown there is
  * none, and the server mints the identity instead.
  */
-export async function saveArtifact({ request, base, route, artifact, etag, folderId, confirmVersion, stillCurrent = () => true, onWrite = () => {},
+export async function saveArtifact({ request, base, route, artifact, etag, folderId, confirmVersion, detachBindings = false, stillCurrent = () => true, onWrite = () => {},
   identity = () => mintIdentity(route.collection) }) {
   const name = artifact?.['schema:name'];
   if (typeof name !== 'string' || TextPolicy.isBlank(name)) {
-    throw new Error(t(`Error.NameRequired.${route.kind}`));
+    const keyKind = route.kind === 'value-constraint' ? 'valueConstraint' : route.kind;
+    throw new Error(t(`Error.NameRequired.${keyKind}`));
   }
   artifact = storageArtifact(artifact, !route.id);
   const url = `${base}/${route.collection}`;
@@ -276,5 +484,6 @@ export async function saveArtifact({ request, base, route, artifact, etag, folde
       return write(`${base}/template-drafts/${encodedId}`, { method: 'POST', body: artifact, etag, envelope }, 'version', draft);
     }
   }
-  return write(`${url}/${encodedId}`, { method: 'PUT', body: artifact, etag });
+  const detachQuery = detachBindings && route.kind !== 'value-constraint' ? '?detach_bindings=true' : '';
+  return write(`${url}/${encodedId}${detachQuery}`, { method: 'PUT', body: artifact, etag });
 }

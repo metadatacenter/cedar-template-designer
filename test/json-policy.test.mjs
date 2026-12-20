@@ -6,7 +6,6 @@ import {createBackend} from '../app/scripts/host-core.mjs';
 import {applyAuthorChanges, sameJson} from '../app/scripts/author-changes.mjs';
 import {authoredKey, updateOutcome} from '../app/scripts/save-recovery.mjs';
 import {DesignerCoordinator} from '../app/scripts/host-state.mjs';
-import {DesignerDraftStore, draftScope} from '../app/scripts/host-draft.mjs';
 const source = '{"@id":"item","N":9007199254740993,"D":0.10000000000000001}';
 test('HTTP responses and subsequent writes retain exact numeric tokens', async () => {
   const calls = [];
@@ -16,15 +15,10 @@ test('HTTP responses and subsequent writes retain exact numeric tokens', async (
   await request('https://resource.example/item', {method: 'PUT', body: data});
   assert.equal(calls[1].body, source);
 });
-test('merge, recovery and comparison preserve numeric atoms without treating them as properties', () => {
+test('merge and comparison preserve numeric atoms without treating them as properties', () => {
   const data = parseJson(source), state = new DesignerCoordinator(acceptPayload);
   state.loaded({artifact: data, etag: '"1"', writable: true});
-  const scope = draftScope('api', 'user', {collection: 'templates', id: 'item'}, '');
-  const memory = new Map();
-  const store = new DesignerDraftStore(scope, {getItem: k => memory.get(k), setItem: (k,v) => memory.set(k,v)});
-  const component = {captureDraft: () => ({format: 'cedar-designer-draft', version: 1, state: '{}'})};
-  store.write(store.capture(component, state));
-  assert.equal(JsonSourcePolicy.stringify(store.read().coordinator.stored), source);
+  assert.equal(JsonSourcePolicy.stringify(state.stored), source);
   assert.equal(JsonSourcePolicy.stringify(applyAuthorChanges(data, data, {...data, name: 'mine'})), source.slice(0,-1) + ',"name":"mine"}');
   assert.equal(authoredKey(data), authoredKey({...data, 'pav:lastUpdatedOn': 'now'}));
   assert.notEqual(canonicalJson(data), canonicalJson(JSON.parse(source)));

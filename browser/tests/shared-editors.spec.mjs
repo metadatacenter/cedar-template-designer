@@ -12,13 +12,13 @@ const stored = () => {
 
 // Staging records the shared delivery for each editor it combines. Any other staging fails here, naming the
 // editors it left standalone, rather than on a request count later.
-test('staging combined the three editors into one shared script', () => {
+test('staging links the three editors against one shared runtime', () => {
   const manifest = JSON.parse(readFileSync(new URL('components/manifest.json', app), 'utf8'));
-  const names = ['cedar-embeddable-editor', 'cedar-embeddable-term-picker', 'cedar-embeddable-designer'];
+  const names = ['cedar-embeddable-editor', 'cedar-embeddable-value-constraint-designer', 'cedar-embeddable-designer'];
   expect(names.filter(name => manifest[name]?.delivery?.file !== 'cedar-editors.js'), 'editors staged standalone').toEqual([]);
 });
 
-test('one shared request renders real summaries, preview and editing without recovery controls', async ({ page }) => {
+test('one runtime renders real summaries, preview and editing without recovery controls', async ({ page }) => {
   await page.addInitScript(() => {
     window.__bodyShifts = [];
     new PerformanceObserver(list => {
@@ -40,9 +40,9 @@ test('one shared request renders real summaries, preview and editing without rec
   await designer.getByRole('button', { name: /Preview/ }).first().click();
   await expect(designer.locator('app-cee-preview cedar-embeddable-editor')).toBeVisible();
   await expect(designer.locator('app-cee-preview .title-label').first()).toBeVisible();
-  for (const id of ['reload', 'check-save', 'recheck-access', 'draft-offer', 'draft-storage-error']) await expect(page.locator('#' + id)).toBeHidden();
+  for (const id of ['reload', 'check-save', 'recheck-access']) await expect(page.locator('#' + id)).toBeHidden();
   expect(requests.filter(path => path === '/components/cedar-editors.js')).toHaveLength(1);
-  for (const path of ['/host/host.mjs', '/host/host.css'])
+  for (const path of ['/host/host.mjs', '/host/host.css', '/components/manifest.json'])
     expect(requests.filter(request => request === path), path).toHaveLength(1);
   expect(requests.filter(path => /^\/scripts\/.*\.mjs$/.test(path) || path.startsWith('/i18n/'))).toEqual([]);
   expect(requests.filter(path => /\/cedar-embeddable-.*\.js$/.test(path))).toEqual([]);
@@ -116,12 +116,32 @@ test('the real CEF default editor updates the document and its summary', async (
   const designer = page.locator('#editor > cedar-embeddable-designer');
   const card = designer.locator('app-field-card').first();
   await card.locator('.settings-toggle').click();
-  await card.getByRole('tab', { name: 'Constraints', exact: true }).click();
+  await card.getByRole('tab', { name: 'Constraint', exact: true }).click();
   const input = card.locator('app-field-default-value input').first();
   await input.fill('A shared default');
   await input.press('Tab');
   await expect.poll(() => designer.evaluate(element => element.currentArtifact.properties.Text._valueConstraints.defaultValue)).toBe('A shared default');
   await expect(card.locator('app-field-summary .cee-spec-box')).toContainText('A shared default');
+});
+
+test('a slow terminology download does not block template editing or lose the picker', async ({ page }) => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const pending = page.waitForRequest(/\/components\/cedar-terminology-[a-f0-9]+\.js$/);
+  try {
+    // Firefox includes the deliberately held script in the window load event.
+    // Exercise the live controls as soon as the app reports it is ready.
+    await host(page, 'template', 'create', true, { shared: true, waitUntil: 'domcontentloaded',
+      waitForOpening: path => path.includes('/cedar-terminology-') ? held : undefined });
+    await pending;
+    await page.locator('#editor').getByPlaceholder('Template name').fill('Edited during download');
+    await expect(page.locator('#state')).toHaveText('Modified');
+    expect(await page.evaluate(() => !!customElements.get('cedar-embeddable-term-picker'))).toBe(false);
+  } finally {
+    release();
+  }
+  await page.evaluate(() => customElements.whenDefined('cedar-embeddable-term-picker'));
+  await expect(page.locator('#editor').getByPlaceholder('Template name')).toHaveValue('Edited during download');
 });
 
 test('the shared term picker searches while the designer retains its document', async ({ page }) => {
@@ -140,6 +160,23 @@ test('the shared term picker searches while the designer retains its document', 
   await expect.poll(() => queries).toContain('melanoma');
   await expect(page.locator('cedar-embeddable-term-picker')).toContainText('No terms match');
   await expect(page.locator('#editor > cedar-embeddable-designer').getByPlaceholder('Template name')).toBeVisible();
+});
+
+test('the value-constraint route loads the linked terminology asset once', async ({ page }) => {
+  const requests = [], errors = [];
+  page.on('request', request => requests.push(new URL(request.url()).pathname));
+  page.on('pageerror', error => errors.push(error.message));
+  await host(page, 'value-constraint', 'create', true, { shared: true });
+  const vcDesigner = page.locator('#editor > cedar-embeddable-value-constraint-designer');
+  await expect(vcDesigner).toBeVisible();
+  const nameInput = vcDesigner.locator('#vc-name-input');
+  await expect(nameInput).toBeVisible();
+  expect(requests.filter(path => path.startsWith('/components/cedar-terminology-'))).toHaveLength(1);
+  await nameInput.fill('Shared Value Constraint');
+  await expect(page.locator('#state')).toHaveText('Modified');
+  expect(requests.filter(path => path === '/components/cedar-editors.js')).toHaveLength(1);
+  expect(requests.filter(path => /\/cedar-embeddable-.*\.js$/.test(path))).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test('shared script failure uses the existing load failure and retry experience', async ({ page }) => {

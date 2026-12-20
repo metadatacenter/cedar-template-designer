@@ -13,7 +13,7 @@ const noFonts = '/* The installed design tokens publish no fonts.css, so each co
 export async function stageDesign(root) {
   const source = tokens(root);
   const destination = resolve(root, 'app/components');
-  const files = await Promise.all(['icons.js', 'custom-properties.css', 'base.css', 'motion.css', 'icon-contract.css', 'save-state.css', 'tooltip.css', 'notice.css', 'secondary-action.css', 'focus.css'].map(async name => [name, await readFile(resolve(source, name))]));
+  const files = await Promise.all(['icons.js', 'custom-properties.css', 'base.css', 'motion.css', 'icon-contract.css', 'save-state.css', 'tooltip.css', 'notice.css', 'secondary-action.css', 'dialog.css', 'focus.css'].map(async name => [name, await readFile(resolve(source, name))]));
   const hosted = existsSync(resolve(source, 'fonts-hosted.css'));
   files.push(['fonts.css', hostFonts(root) ? await readFile(resolve(source, hosted ? 'fonts-hosted.css' : 'fonts.css')) : Buffer.from(noFonts)]);
   await mkdir(destination, {recursive: true});

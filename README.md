@@ -2,7 +2,7 @@
 
 Workspace opens this authenticated frontend on the Designer hostname. It embeds
 `<cedar-embeddable-designer>` (CED) for template and element authoring, CEE/CEF for
-preview and field values, and CETP for controlled-term constraints. The combined
+preview and field values, and CEVCD for value-constraint authoring and controlled-term constraints. The combined
 `cedar-template-editor` application is independent and unchanged.
 
 The host owns Keycloak SSO, permission checks, repository child search, persistence,
@@ -21,7 +21,7 @@ Use the CEDAR frontend reactor for development:
 cedarcli build frontends
 ```
 
-It automatically supplies current local CED, CEE/CEF, CETP, model and token packages, including
+It automatically supplies current local CED, CEE/CEF, CEVCD, model and token packages, including
 uncommitted edits, then checks, restarts and verifies the local frontends and runs whole-stack smoke.
 No publication, manual pin update, commit or follow-up approval is needed. `cedarcli test frontends`
 performs the builds and checks without deployment. `cedarcli build this` from this repository
@@ -43,8 +43,10 @@ When all three packages provide `integration.mjs`, staging uses Angular's produc
 to combine their already compiled modules into `cedar-editors.js`. Angular, RxJS, translations and
 model code are resolved once; application injectors and per-element configuration remain separate.
 The input manifests must agree with the host's exact runtime versions and model content digest.
-The output manifest records both the input modules and the shared script. The script is loaded once,
-with a content digest in its URL. `dist/editors/browser-stats.json` records the dependency graph.
+The output manifest records the input modules, the shared script and its content-addressed assets.
+The shared script registers CEE first so field summaries are available when CED starts. It starts
+the terminology controls in parallel with CED using the same runtime bindings. Both scripts count
+toward the initial page budget. The value constraint route waits for its own controls. `dist/editors/browser-stats.json` records the dependency graph.
 
 Existing registry packages without integration modules, or explicit local bundle overrides, retain
 the standalone staging path. Neither CEE nor CED changes its default package entry or standalone
@@ -59,12 +61,12 @@ is propagated with the inventory helper in the
 Do not remove the digest check: equal version labels alone do not establish equal model code.
 
 `npm run check:size` measures the manifest's actual deliveries once, the host scripts and imported
-styles, and the deferred schema-validator fallback. Staging and native startup enforce separate raw
+styles, font subsets and deferred RDF processors. Staging and native startup enforce separate raw
 and gzip limits for shared and standalone delivery. `app/components/page-size.json` records the files
 and totals; the shared browser journey checks that observed JavaScript/CSS requests are covered.
 
 For scratch diagnostics outside the reactor, build a sibling and explicitly set
-`CEDAR_CED_BUNDLE`, `CEDAR_CEE_BUNDLE` or `CEDAR_CETP_BUNDLE` to its bundle path
+`CEDAR_CED_BUNDLE`, `CEDAR_CEE_BUNDLE` or `CEDAR_CEVCD_BUNDLE` to its bundle path
 when staging. The normal reactor handles package selection automatically. Server payloads reject
 these overrides and require the locked packages. Generated files stay out of Git.
 
@@ -128,6 +130,20 @@ data-quality policy. The guard applies even when a client skips the browser asse
 Run `npm run smoke:journey -- pull-versions reusable-publication` and
 `npm run smoke:rest -- pull-versions` from `cedar-development/ops/e2e` after redeployment.
 
+## Value-Constraint Revisions
+
+A field binds a published value constraint at one exact version, and a value constraint can
+reference another in the same way. The host lists a value constraint's revisions from its version
+history, which CEDAR answers as `{ resources: [...] }`, newest first. It reads one revision with
+`?exact_version=` and accepts the answer only when its `@id`, `pav:version` and `bibo:status`
+match the requested identifier, the requested version and `bibo:published`. A deployment that
+ignores the selector answers with whatever revision the identifier names. CED then shows an error
+instead of binding the field, and CEVCD treats the reference as missing.
+
+Search results carry each value constraint's `datatype` once the deployment's search index
+records it. The host passes the value to both designers unchanged. A result from an index built
+before that projection carries none, and its compatibility stays unknown.
+
 ## Verification
 
 `npm test` exercises navigation, permission checks, conditional saving, versioning,
@@ -146,7 +162,7 @@ performance/browser test alone never replaces the requested baseline.
 
 `browser/tests/accessibility.spec.mjs` checks the host's own page with axe-core in each state
 the other browser specs reach. These include opening and its failures, editing and saving,
-the access and save-status checks, retained drafts, server findings and the version dialog.
+the access and save-status checks, server findings and the version dialog.
 Several are scanned again at a phone's width, and each kind of control the host draws is
 scanned hovered and focused from the keyboard. The scan applies every rule axe-core tags for
 WCAG 2.0, 2.1 and 2.2 at levels A and AA. It also applies Label in Name by name, because
@@ -172,15 +188,6 @@ expansion while receiving the server identity. The coordinator still verifies th
 submitted document is current before adoption. Ordinary loads and explicit reloads
 reset the view.
 
-Unfinished Designer work is retained in this tab's `sessionStorage`, scoped to the
-signed-in account, deployment, artifact kind and identity (or create folder).
-After a reload the host offers to restore it once fresh server reads have finished,
-and a restored draft takes neither permission nor an ETag from what was retained.
-The retained draft keeps the designer's unfinished work and the evidence of
-interrupted writes.
-If the browser cannot retain the draft, the host says so, and the author must keep
-the page open to avoid losing the changes.
-
 The author's CED preferences are kept in the browser's `localStorage`, scoped to the
 deployment and the signed-in account. They therefore outlast the tab and apply to every
 template and element that account opens in this browser. The host stores each value CED
@@ -189,21 +196,18 @@ before it connects the designer. If the browser cannot keep them, the author wor
 CED's defaults and the host says nothing. A CED release without this interface ignores
 the assignment and announces nothing, and the field designer has no preferences.
 
-The host journals immediately before dispatching a write. A create is a PUT under
-an identity the host mints on the deployment's base, and a new version names the
-draft identity it asks for in `draft_id`. The journal keeps that identity and the
-submitted definition, and for a new version also the source template and the ETag
-it was opened with. Every attempt reuses the identity until its outcome is settled.
-When an answer is lost, Save stays blocked through reload and sign-in, and Discard
-is refused. Check whether it saved then reads the identity. If the artifact is stored,
-it opens at its edit address and later edits remain as unsaved changes. If it is
-absent, Save sends the write again under the same identity. Any other answer leaves
-Save blocked, and the check may be repeated. A create whose identity the server
-already holds (412 or 428) is checked the same way. That attempt stored nothing,
-so an artifact found there was stored by an earlier attempt whose content may
-differ. The page moves to its edit address and keeps the designer's content. The
-artifact must be reloaded before the next save. While the deployment's base
-cannot be derived from the resource API, the server mints the identity as before,
-and a lost answer cannot be checked. Update recovery rechecks the stored revision
-and access before permitting another conditional write. Explicit confirmed
-discard clears ordinary drafts. Closing a tab ends automatic retention.
+A create is a PUT under an identity the host mints on the deployment's base, and a new
+version names the draft identity it asks for in `draft_id`. The open page keeps that
+identity and the submitted definition in memory until its outcome is settled. When an
+answer is lost, Save stays blocked while the page remains open. Check whether it saved
+then reads the identity. If the artifact is stored, it opens at its edit address and
+later edits remain as unsaved changes. If it is absent, Save sends the write again under
+the same identity. Any other answer leaves Save blocked, and the check may be repeated.
+A create whose identity the server already holds (412 or 428) is checked the same way.
+That attempt stored nothing, so an artifact found there was stored by an earlier attempt
+whose content may differ. The page moves to its edit address and keeps the designer's
+content. The artifact must be reloaded before the next save. While the deployment's base
+cannot be derived from the resource API, the server mints the identity as before, and a
+lost answer cannot be checked. Update recovery rechecks the stored revision and access
+before permitting another conditional write. Unsaved changes are not retained across page
+reloads.

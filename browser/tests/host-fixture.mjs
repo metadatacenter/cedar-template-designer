@@ -85,7 +85,7 @@ export async function host(page, kind='template', mode='edit', allowed=true, ini
     if(path==='/config/version.js')return route.fulfill({contentType:'text/javascript',body:"window.cedarCacheControl='fixture';"});
     if(path==='/scripts/handlers/KeycloakUserHandler.js')return route.fulfill({contentType:'text/javascript',body:`window.KeycloakUserHandler=class{initUserHandler(ok){${state.holdSignIn ? 'window.completeTestSignIn=()=>ok(true)' : 'ok(true)'}}doLogin(){window.signInCalls=(window.signInCalls||0)+1}getParsedToken(){return{sub:'user'}}getToken(){return 'test'}refreshToken(_n,ok){ok(true)}};`});
     if(path==='/components/manifest.json'&&state.shared)return route.fulfill({contentType:'application/json',body:source('components/manifest.json')});
-    if(path==='/components/manifest.json')return route.fulfill({json:Object.fromEntries(['cedar-embeddable-editor','cedar-embeddable-term-picker','cedar-embeddable-designer'].map(name=>[name,{sha256:'fixture'}]))});
+    if(path==='/components/manifest.json')return route.fulfill({json:Object.fromEntries(['cedar-embeddable-editor','cedar-embeddable-value-constraint-designer','cedar-embeddable-designer'].map(name=>[name,{sha256:'fixture'}]))});
     if(state.shared&&path.startsWith('/components/'))return route.fulfill({contentType:path.endsWith('.css')?'text/css':path.endsWith('.json')?'application/json':path.endsWith('.woff2')?'font/woff2':'text/javascript',body:readFileSync(new URL(path.slice(1),root))});
     // `designerBundle` serves a real designer in place of the stand-in, for cases about what it projects.
     if(path==='/components/cedar-embeddable-designer.js'&&state.designerBundle)return route.fulfill({contentType:'text/javascript',body:readFileSync(state.designerBundle)});
@@ -97,8 +97,6 @@ export async function host(page, kind='template', mode='edit', allowed=true, ini
         ${state.designerValidates !== false ? 'validateArtifact(){window.__designerValidations=(window.__designerValidations??0)+1;return {canSave:true,structurallyValid:true,isValid:true,findings:[]}}' : ''}
         get isDirty(){return JSON.stringify(this.currentArtifact)!==this.baseline}
         loadArtifact(value,options){if(!options?.preserveView)this.viewState={};if(value.unreadable)throw new Error('Child schema uses a reserved instance property name at /properties/@foo/');this.currentArtifact=structuredClone(value);this.baseline=JSON.stringify(value)}
-        captureDraft(){return {format:'cedar-designer-draft',version:1,kind:'template',state:JSON.stringify({artifact:this.currentArtifact,baseline:this.baseline,report:this.report})}}
-        restoreDraft(value){const data=JSON.parse(value.state);this.currentArtifact=data.artifact;this.baseline=data.baseline;this.report=data.report}
         newArtifact(){this.loadArtifact({'schema:name':''});this.report={valid:false,canSave:false,issues:[{setting:'name',shown:false,severity:'error'}]}}
       }
       setTimeout(()=>{
@@ -111,7 +109,6 @@ export async function host(page, kind='template', mode='edit', allowed=true, ini
           get readOnly(){return this.#readOnly}set readOnly(value){this.#readOnly=value;this.chooser()}
           newArtifact(){super.newArtifact();this.choosing=true;this.chooser()}
           loadArtifact(value,options){super.loadArtifact(value,options);this.choosing=false;this.chooser()}
-          restoreDraft(value){super.restoreDraft(value);this.choosing=false;this.chooser()}
           chooser(){
             const open=this.choosing&&!this.#readOnly;let dialog=this.querySelector('.chooser');
             if(open&&!dialog){dialog=document.createElement('div');dialog.className='chooser';dialog.textContent='Choose field';
@@ -132,7 +129,7 @@ export async function host(page, kind='template', mode='edit', allowed=true, ini
   });
   // The host takes its language from the browser's preferences.
   await page.addInitScript(language=>Object.defineProperty(navigator,'languages',{get:()=>[language]}),state.language);
-  await page.goto(`${ORIGIN}/${kind}s/${mode}${mode==='edit'?`/${state.item}`:''}`);
+  await page.goto(`${ORIGIN}/${kind}s/${mode}${mode==='edit'?`/${state.item}`:''}`, { waitUntil: state.waitUntil ?? 'load' });
   if(state.brokenLoad||state.loadedId!==state.item||state.unreadable||state.openingFailure||state.designerValidates===false){
     await expect(page.locator('#state')).toHaveText(text(state.language,'State.LoadFailed'));return state;
   }

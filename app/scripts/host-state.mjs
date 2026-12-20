@@ -1,6 +1,6 @@
 import { JsonSourcePolicy, canonicalJson, ValidationPolicy } from './json-policy.mjs';
 import { applyAuthorChanges, sameJson, supersede } from './author-changes.mjs';
-import { creationOutcome, sameRevision, updateOutcome } from './save-recovery.mjs';
+import { creationOutcome, updateOutcome } from './save-recovery.mjs';
 
 /** Compare documents independently of object key order. */
 export function artifactKey(value) {
@@ -28,6 +28,16 @@ export function ownerOnlyRefusal(error) {
   return error?.status === 403 && error.data?.errorKey === 'versioningOnlyByOwner';
 }
 
+/**
+ * Whether the server refused a write because a deployment-level value-constraint feature switch is off.
+ * Nothing was written and rechecking access cannot enable the switch, so keep edits and surface the
+ * server's message instead of entering the "Recheck access" loop.
+ */
+export function featureDisabledRefusal(error) {
+  const reason = error?.data?.errorReasonKey;
+  return error?.status === 403 && (reason === 'bindingWritesDisabled' || reason === 'definitionWritesDisabled');
+}
+
 /** A coordinator given no validator cannot vouch for any payload, so it lets none be saved. */
 const unvalidated = () => { throw new Error(); };
 
@@ -48,7 +58,6 @@ export class DesignerCoordinator {
   stored;
   etag;
   #generation = 0;
-  #recoveryVersion = 0;
   #active = true;
   #server;
   #committed = false;
@@ -85,7 +94,6 @@ export class DesignerCoordinator {
     this.#committed = false;
     this.#identity = undefined;
     this.#creation = undefined;
-    this.#recoveryVersion++;
   }
   /** The identity for this page's next create or new version, minted by `mint` the first time. */
   identity(mint) {
@@ -93,7 +101,6 @@ export class DesignerCoordinator {
       const next = mint() ?? undefined;
       if (next !== undefined) {
         this.#identity = next;
-        this.#recoveryVersion++;
       }
     }
     return this.#identity ?? null;
@@ -102,76 +109,6 @@ export class DesignerCoordinator {
     if (!write?.createsIdentity || !write.identity) return undefined;
     return JsonSourcePolicy.clone({ operation: write.operation, id: write.identity, submitted: write.body, projection: attempt.projection,
       ...(write.operation === 'version' ? { source: this.stored?.['@id'], etag: this.etag } : {}) });
-  }
-  captureRecovery(attempt) {
-    const pending = this.#pendingUpdate;
-    const write = attempt?.write;
-    // Written before the request is sent, so that a lost answer can be settled after a reload.
-    const creation = this.#creationOf(write, attempt) ?? this.#creation;
-    return JsonSourcePolicy.clone({
-      stored: this.stored, projection: this.#projection, etag: this.etag,
-      superseded: this.#superseded,
-      replacements: this.#replacements,
-      committed: this.#committed, reloadRequired: this.reloadRequired || Boolean(write),
-      server: this.#server,
-      uncertainCreation: this.uncertainCreation || Boolean(write?.createsIdentity),
-      identity: creation?.id ?? this.#identity,
-      creation,
-      pending: write && !write.createsIdentity && this.stored && this.etag
-        ? { opened: this.stored, submitted: write.body, etag: this.etag, purpose: 'save', projection: attempt.projection }
-        : pending ? { opened: pending.opened, submitted: pending.submitted, etag: pending.etag,
-          purpose: pending.purpose, projection: pending.attempt.projection } : undefined,
-    });
-  }
-  restoreRecovery(value) {
-    const copy = JsonSourcePolicy.clone(value);
-    const object = value => value && typeof value === 'object' && !Array.isArray(value);
-    // A page whose server answered without an ETag holds none, and its journal records null.
-    if (!object(copy) || typeof copy.committed !== 'boolean' || typeof copy.reloadRequired !== 'boolean' ||
-      typeof copy.uncertainCreation !== 'boolean' || (copy.stored !== undefined && !object(copy.stored)) ||
-      (copy.projection !== undefined && !object(copy.projection)) || (copy.etag != null && typeof copy.etag !== 'string')) throw new Error();
-    if (copy.pending && (!object(copy.pending.opened) || !object(copy.pending.submitted) || !object(copy.pending.projection) ||
-      typeof copy.pending.etag !== 'string' || !['save', 'access', 'acknowledgement'].includes(copy.pending.purpose))) throw new Error();
-    // A journal written before designers reported superseded shapes has none, and retains as it did.
-    if (copy.superseded !== undefined && (!Array.isArray(copy.superseded) || !copy.superseded.every(supersededShape)))
-      throw new Error();
-    if (copy.replacements !== undefined && (!Array.isArray(copy.replacements) || copy.replacements.some(entry =>
-      !object(entry?.artifact) || !object(entry?.projection) || typeof entry.artifact['@id'] !== 'string' ||
-      entry.artifact['@id'] !== entry.projection['@id'] || entry.artifact['bibo:status'] !== 'bibo:published'))) throw new Error();
-    if (copy.server && (typeof copy.server.key !== 'string' ||
-      (copy.server.payloadKey !== undefined && typeof copy.server.payloadKey !== 'string') || !Array.isArray(copy.server.issues) ||
-      !copy.server.issues.every(issue => object(issue) && typeof issue.message === 'string' &&
-        typeof issue.location === 'string' && ['error', 'warning'].includes(issue.severity) && issue.source === 'server'))) throw new Error();
-    // A journal written before identities were sent has neither field and keeps its guard.
-    const creation = copy.creation;
-    if ((copy.identity !== undefined && typeof copy.identity !== 'string') || (creation !== undefined && (!object(creation) ||
-      !copy.uncertainCreation || creation.id !== copy.identity || !object(creation.submitted) || !object(creation.projection) ||
-      (creation.occupied !== undefined && !(creation.occupied === true && creation.operation === 'create')) ||
-      !(creation.operation === 'create'
-        ? copy.stored === undefined && creation.source === undefined && creation.etag === undefined && creation.submitted['@id'] === creation.id
-        : creation.operation === 'version' && typeof creation.source === 'string' && copy.stored?.['@id'] === creation.source &&
-          typeof creation.etag === 'string' && creation.etag === copy.etag && creation.submitted['@id'] === creation.source)))) throw new Error();
-    const same = this.ready && (copy.stored === undefined ? this.stored === undefined :
-      sameRevision(copy.etag, this.etag) && artifactKey(copy.stored) === artifactKey(this.stored));
-    this.#generation++;
-    this.stored = copy.stored; this.#projection = copy.projection; this.etag = copy.etag;
-    this.#superseded = copy.superseded ?? [];
-    this.#replacements = copy.replacements ?? [];
-    this.#committed = copy.committed;
-    this.#pendingUpdate = copy.pending ? { ...copy.pending, attempt: { projection: copy.pending.projection } } : undefined;
-    this.reloadRequired = (copy.stored !== undefined && copy.reloadRequired) || copy.uncertainCreation || !same || !this.writable;
-    this.uncertainCreation = copy.uncertainCreation;
-    this.#identity = copy.identity;
-    this.#creation = creation;
-    if (this.reloadRequired && !this.uncertainCreation && !this.#pendingUpdate && copy.stored && copy.etag && copy.projection)
-      this.#pendingUpdate = { opened: copy.stored, submitted: copy.stored, etag: copy.etag,
-        purpose: 'access', attempt: { projection: copy.projection } };
-    this.#server = copy.server;
-    this.ready = true; this.loadFailed = false;
-    this.#recoveryVersion++;
-  }
-  recoverySignature(attempt) {
-    return attempt?.write ? null : String(this.#recoveryVersion);
   }
   report(designer, validation = designer?.validationReport) {
     let readable = true;
@@ -191,7 +128,6 @@ export class DesignerCoordinator {
         if (this.#server && (this.#server.key !== artifactKey(artifact) ||
             (this.#server.payloadKey !== undefined && this.#server.payloadKey !== getProjected().key))) {
           this.#server = undefined;
-          this.#recoveryVersion++;
         }
         if (readable && !validation?.pendingValidation && Array.isArray(validation?.issues) &&
             validation.issues.every(issue => issue.source === 'host' || issue.severity === 'warning')) {
@@ -260,7 +196,6 @@ export class DesignerCoordinator {
     const projection = find(document);
     if (projection) {
       this.#replacements.push(JsonSourcePolicy.clone({artifact, projection}));
-      this.#recoveryVersion++;
     }
   }
   unchanged(attempt, artifact) { return attempt.current() && attempt.key === artifactKey(artifact); }
@@ -283,7 +218,6 @@ export class DesignerCoordinator {
     this.#committed = true;
     this.#server = undefined;
     if (write?.createsIdentity) { this.#identity = undefined; this.#creation = undefined; }
-    this.#recoveryVersion++;
   }
   dirty(designer, validation) {
     if (!this.#committed) return Boolean(designer?.isDirty);
@@ -301,9 +235,9 @@ export class DesignerCoordinator {
       ? [412, 428].includes(error.status) : error.status === 409 && error.data?.errorKey === 'nodeAlreadyPresent'));
     const unconfirmed = occupied || Boolean(write && (error.status == null || error.status === 0 ||
       (error.status >= 200 && error.status < 300) || error.status === 408 || error.status >= 500));
-    const ownerOnly = ownerOnlyRefusal(error);
-    if (unconfirmed || (!ownerOnly && [401, 403, 404, 409, 412, 428].includes(error.status))) this.reloadRequired = true;
-    const accessRefused = !ownerOnly && [401, 403].includes(error.status);
+    const policyRefusal = ownerOnlyRefusal(error) || featureDisabledRefusal(error);
+    if (unconfirmed || (!policyRefusal && [401, 403, 404, 409, 412, 428].includes(error.status))) this.reloadRequired = true;
+    const accessRefused = !policyRefusal && [401, 403].includes(error.status);
     if ((unconfirmed && !attempt.write.createsIdentity || accessRefused) && this.stored && this.etag) {
       this.#pendingUpdate = {attempt, opened: JsonSourcePolicy.clone(this.stored),
         submitted: JsonSourcePolicy.clone(attempt.write?.body ?? attempt.artifact), etag: this.etag, purpose: accessRefused ? 'access' : 'save'};
@@ -326,7 +260,6 @@ export class DesignerCoordinator {
       });
     }
     this.#server = { key: attempt.key, ...(attempt.payloadKey === undefined ? {} : {payloadKey: attempt.payloadKey}), issues };
-    this.#recoveryVersion++;
     return unconfirmed;
   }
   // An unsettled create or new version is checked by reading the identity it sent. One without a
@@ -363,7 +296,6 @@ export class DesignerCoordinator {
     this.writable = true;
     this.#server = undefined;
     this.#pendingUpdate = undefined;
-    this.#recoveryVersion++;
     return result;
   }
   /**
@@ -400,11 +332,10 @@ export class DesignerCoordinator {
     this.#creation = undefined;
     this.#pendingUpdate = undefined;
     this.#server = undefined;
-    this.#recoveryVersion++;
     return adopted ? 'adopted' : result;
   }
   finishCheck(check) { if (check?.current()) this.checking = false; }
   finish(attempt) { if (attempt?.current()) this.saving = false; }
-  failLoad() { this.#generation++; this.#recoveryVersion++; this.checking = false; this.#pendingUpdate = undefined; this.saving = false; this.ready = false; this.writable = false; this.loadFailed = true; }
+  failLoad() { this.#generation++; this.checking = false; this.#pendingUpdate = undefined; this.saving = false; this.ready = false; this.writable = false; this.loadFailed = true; }
   dispose() { this.#active = false; this.#generation++; }
 }

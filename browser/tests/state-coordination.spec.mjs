@@ -53,9 +53,15 @@ for(const kind of ['template','field'])test(`${kind}: the header and server find
 for(const status of [403,412])test(`write ${status} keeps the edit and offers explicit reload`,async({page})=>{
   const state=await host(page);state.failure={status,json:{message:'Cannot save'}};
   await edit(page,'Unsaved');await page.locator('#save').click();await expect(page.locator('#save')).toBeDisabled();
-  page.once('dialog',dialog=>dialog.dismiss());await page.locator('#reload').click();
+  await page.locator('#reload').click();
+  await expect(page.locator('#confirm-dialog')).toBeVisible();
+  await page.locator('#confirm-dialog button[value=cancel]').click();
+  await expect(page.locator('#confirm-dialog')).not.toBeVisible();
   expect(await page.locator('#editor > *').evaluate(el=>el.currentArtifact['schema:name'])).toBe('Unsaved');
-  page.once('dialog',dialog=>dialog.accept());state.failure=null;await page.locator('#reload').click();
+  state.failure=null;
+  await page.locator('#reload').click();
+  await expect(page.locator('#confirm-dialog')).toBeVisible();
+  await page.locator('#confirm-dialog button[value=confirm]').click();
   await expect(page.locator('#state')).toHaveText('Unmodified');await expect(page.locator('#save')).toBeEnabled();expect(state.writes).toHaveLength(1);
 });
 for(const impact of [{},{canBeUpdated:'false'}])test(`invalid impact cannot open confirmation or write: ${JSON.stringify(impact)}`,async({page})=>{
@@ -77,7 +83,10 @@ for(const kind of ['template','element','field'])for(const mode of ['create','ed
   if(mode==='create'){
     await expect(page).toHaveURL(new RegExp(`/${kind}s/edit/${state.savedId}$`));
     await expect(page.locator('#save')).toBeDisabled();await expect(page.locator('#reload')).toBeVisible();
-    page.once('dialog',dialog=>dialog.dismiss());await page.locator('#reload').click();
+    await page.locator('#reload').click();
+    await expect(page.locator('#confirm-dialog')).toBeVisible();
+    await page.locator('#confirm-dialog button[value=cancel]').click();
+    await expect(page.locator('#confirm-dialog')).not.toBeVisible();
     expect(await page.locator('#editor > *').evaluate(el=>el.currentArtifact['schema:name'])).toBe('Newer');
   }else{
     await expect(page.locator('#save')).toBeEnabled();await page.locator('#save').click();

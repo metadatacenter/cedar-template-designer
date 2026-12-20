@@ -8,7 +8,7 @@ import { dirname, resolve } from 'node:path';
 const components = {
   'cedar-embeddable-designer': 'CEDAR_CED_BUNDLE',
   'cedar-embeddable-editor': 'CEDAR_CEE_BUNDLE',
-  'cedar-embeddable-term-picker': 'CEDAR_CETP_BUNDLE',
+  'cedar-embeddable-value-constraint-designer': 'CEDAR_CEVCD_BUNDLE',
 };
 const exists = path => access(path).then(() => true, () => false);
 /**

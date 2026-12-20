@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { resolve, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
+import ts from 'typescript';
 import { modelRuntimeSha256 } from './model-runtime.mjs';
 
 const json = async path => JSON.parse(await readFile(path, 'utf8'));
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export function assetName(name) {
-  if (!/^cedar-rdf-(jsonld|n3)-[a-f0-9]{12}\.js$/.test(name)) throw new Error(`Invalid deferred asset: ${name}`);
+  if (!/^cedar-(?:rdf-(?:jsonld|n3)|terminology)-[a-f0-9]{12}\.js$/.test(name)) throw new Error(`Invalid deferred asset: ${name}`);
   return name;
 }
 export async function deliveryAssets(directory, delivery) {
@@ -62,6 +63,42 @@ export async function integrationInputs(root, names) {
   return { inputs, runtimes };
 }
 
+// Angular has linked this registration-only entry to the same runtime chunks as
+// CED and CEE. Keep those imports in the entry script and pass their bindings
+// to the second classic script. This also supports cross-origin classic-script
+// embeds without a second Angular runtime, global registry or dynamic evaluation.
+export async function splitTerminology(source) {
+  const module = ts.createSourceFile('terminology.js', source, ts.ScriptTarget.Latest);
+  const imports = [], bindings = [];
+  for (const statement of module.statements) {
+    if (!ts.isImportDeclaration(statement)) break;
+    const clause = statement.importClause;
+    if (!clause?.namedBindings || clause.name || !ts.isNamedImports(clause.namedBindings))
+      throw new Error('Expected named imports in the linked terminology entry');
+    imports.push(statement.getText(module));
+    bindings.push(...clause.namedBindings.elements.map(element => element.name.text));
+  }
+  if (!bindings.length || module.statements.length === imports.length)
+    throw new Error('Missing shared terminology dependencies or registration');
+  const body = source.slice(module.statements[imports.length].getStart(module));
+  const args = bindings.join(',');
+  const result = await transform(`((${args}) => { "use strict"; ${body}
+    })(...document.currentScript.cedarDependencies);`, { minify: true, legalComments: 'inline' });
+  const bytes = Buffer.from(result.code);
+  const file = `cedar-terminology-${sha256(bytes).slice(0, 12)}.js`;
+  const loader = `${imports.join('\n')}
+    const script = document.createElement('script');
+    script.src = new URL('${file}', cedarEditorsUrl).href;
+    script.cedarDependencies = [${args}];
+    script.onload = script.onerror = event => {
+      delete script.cedarDependencies;
+      script.remove();
+      if (event.type === 'error') console.error('CEDAR terminology integration failed to load');
+    };
+    document.head.append(script);`;
+  return { file, bytes, loader };
+}
+
 export async function sharedEditors(root, names) {
   const { inputs, runtimes } = await integrationInputs(root, names);
   const tooling = await Promise.all(['package-lock.json', 'angular.json', 'tsconfig.json', 'src/editors.ts', 'src/integration.d.ts', 'scripts/shared-editors.mjs'].map(path => readFile(resolve(root, path))));
@@ -92,9 +129,19 @@ export async function sharedEditors(root, names) {
     const file = `cedar-rdf-${name}-${sha256(bytes).slice(0, 12)}.js`;
     processors[name] = file; assets[file] = bytes;
   }
-  // Angular links the libraries; esbuild flattens the eager graph into one side-effecting script.
+  const [entry, metadata] = Object.entries(stats.outputs).find(([, chunk]) =>
+    chunk.entryPoint?.endsWith('/cedar-embeddable-value-constraint-designer/integration.mjs')) ?? [];
+  if (!entry || metadata.exports.length) throw new Error('Missing registration-only terminology entry');
+  const path = resolve(directory, 'browser', entry);
+  const terminology = await splitTerminology(await readFile(path, 'utf8'));
+  assets[terminology.file] = terminology.bytes;
+  // Capture the URL synchronously, before custom element registration yields.
+  // Angular links the libraries. esbuild flattens the remaining eager graph.
   const bundled = await build({ entryPoints: [resolve(directory, 'browser/main.js')], bundle: true, format: 'iife', platform: 'browser', minify: true, write: false, legalComments: 'inline',
-    plugins: [{ name: 'deferred-rdf', setup(build) {
+    banner: { js: '(() => { const cedarEditorsUrl = document.currentScript.src;' }, footer: { js: '})();' },
+    plugins: [{ name: 'editor-assets', setup(build) {
+      build.onLoad({ filter: /\.js$/ }, args => args.path === path
+        ? { contents: terminology.loader, resolveDir: resolve(directory, 'browser') } : undefined);
       build.onResolve({ filter: /^(jsonld|n3)$/ }, args => {
         if (!processors[args.path]) throw new Error(`Missing deferred processor: ${args.path}`);
         return { path: `./${processors[args.path]}`, external: true };

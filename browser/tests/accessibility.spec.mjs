@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import {test, expect} from '@playwright/test';
 import {text} from './host-fixture.mjs';
-import {EXCLUDED, states as reached, saveMeets, draftOffer, findingsOpen, versionDialog, modified, readOnly} from './host-states.mjs';
+import {EXCLUDED, states as reached, saveMeets, findingsOpen, versionDialog, modified, readOnly} from './host-states.mjs';
 
 // Automated WCAG checks over the host's own page: its header, notices, recovery controls, findings and
 // version dialog, in each state the host's other browser suites drive. axe decides names, roles, ARIA
@@ -55,7 +55,7 @@ const states = {...reached};
  * The states a narrow window rearranges, scanned again at the width of a phone. The header and the
  * notices beneath it have less room, and the dialog narrows to the window.
  */
-for (const name of ['template edit', 'read only', 'refused save explained', 'server findings open', 'many server findings', 'version dialog', 'save unconfirmed', 'draft offer']) {
+for (const name of ['template edit', 'read only', 'refused save explained', 'server findings open', 'many server findings', 'version dialog', 'save unconfirmed']) {
   const open = states[name];
   states[`narrow ${name}`] = async page => {
     await page.setViewportSize({width: 375, height: 812});
@@ -71,7 +71,6 @@ const controls = {
   'Workspace return': ['template edit', page => page.getByRole('button', {name: 'Workspace', exact: true})],
   Save: [modified, page => page.getByRole('button', {name: 'Save', exact: true})],
   'notice action': [readOnly, page => page.getByRole('button', {name: 'Recheck access', exact: true})],
-  'draft action': [draftOffer, page => page.getByRole('button', {name: 'Restore changes', exact: true})],
   'findings summary': [findingsOpen, page => page.locator('#server-issues summary')],
   'dialog action': [versionDialog, page => page.getByRole('button', {name: 'Create new draft', exact: true})],
 };
@@ -192,6 +191,36 @@ const SETTLED = [
     reason: 'The findings list scrolls beneath its count, and axe cannot tell what lies under a row scrolled out of view. ' +
       'Scrolled into view, nothing lies over it, and it meets 4.5:1 against the notice.',
   },
+  // At 375px, the top-anchored modal dialog lies over seams between the wrapped header, notice bar, and editor.
+  // axe walks DOM rects past the opaque top-layer dialog and marks wrapped lines straddling a seam undecided;
+  // which exact text nodes straddle a seam depends on OS/engine font metrics, so each is measured directly.
+  {
+    rule: 'color-contrast',
+    target: 'span[data-i18n="Version.Title"]',
+    text: 'Create a new template version?',
+    states: ['narrow version dialog'],
+    measured: '11.55:1',
+    variesByEngine: true,
+    reason: 'Measured directly against the opaque dialog surface it meets 4.5:1.',
+  },
+  {
+    rule: 'color-contrast',
+    target: '#version-message',
+    text: '3 metadata instances use this template',
+    states: ['narrow version dialog'],
+    measured: '16.10:1',
+    variesByEngine: true,
+    reason: 'Measured directly against the opaque dialog surface it meets 4.5:1.',
+  },
+  {
+    rule: 'color-contrast',
+    target: '#version-explanation',
+    text: 'The existing template will be published',
+    states: ['narrow version dialog'],
+    measured: '16.10:1',
+    variesByEngine: true,
+    reason: 'Measured directly against the opaque dialog surface it meets 4.5:1.',
+  },
 ];
 
 /**
@@ -235,7 +264,7 @@ async function judge(page, state, {violations, undecided}) {
     }
   }
   expect(failures, `${state}: findings neither list names`).toEqual([]);
-  const unproduced = [...excepted, ...expected].filter(entry => !produced.has(entry))
+  const unproduced = [...excepted, ...expected].filter(entry => !entry.variesByEngine && !produced.has(entry))
     .map(entry => `${entry.rule} ${entry.target} “${entry.text}”`);
   expect(unproduced, `entries ${state} no longer produces`).toEqual([]);
 }
@@ -252,7 +281,7 @@ for (const [name, state] of Object.entries(states))
 
 // Each scenario the surface registry records has a state here that reaches it through the real host,
 // so a surface added to the registry cannot go unscanned.
-const SCENARIOS = {'host-page': 'template edit', version: 'version dialog', error: 'load failed'};
+const SCENARIOS = {'host-page': 'template edit', version: 'version dialog', confirm: 'confirm dialog', error: 'load failed'};
 test('every registered surface scenario is scanned', () => {
   const registry = JSON.parse(readFileSync(new URL('../../.ui-surfaces.json', import.meta.url), 'utf8'));
   const scenarios = [...new Set(registry.surfaces.map(surface => surface.scenario).filter(Boolean))];

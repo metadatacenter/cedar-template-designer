@@ -8,6 +8,7 @@
 @import '../components/tooltip.css';
 @import '../components/notice.css';
 @import '../components/secondary-action.css';
+@import '../components/dialog.css';
 @import '../components/focus.css';
 :root { font-family: var(--cedar-font-family); color: var(--cedar-text-primary); background: var(--cedar-surface-subtle); }
 body { margin: 0; font-size: var(--cedar-font-size); line-height: var(--cedar-control-line-height-default); }
@@ -43,8 +44,8 @@ header { flex-wrap: wrap; }
 }
 /* Save and the dialog's confirmation take the secondary action's box, filled in the theme colour, and darken to its
    strong variant on hover, as every shared primary action does. */
-#save, #version-dialog button[value=confirm] { background: var(--cedar-color-primary); color: var(--cedar-color-on-primary); border-color: var(--cedar-color-primary); }
-#save:is(:hover, :active):not(:disabled), #version-dialog button[value=confirm]:is(:hover, :active):not(:disabled) { background: var(--cedar-color-primary-strong); border-color: var(--cedar-color-primary-strong); }
+#save, #version-dialog button[value=confirm], #confirm-dialog button[value=confirm] { background: var(--cedar-color-primary); color: var(--cedar-color-on-primary); border-color: var(--cedar-color-primary); }
+#save:is(:hover, :active):not(:disabled), #version-dialog button[value=confirm]:is(:hover, :active):not(:disabled), #confirm-dialog button[value=confirm]:is(:hover, :active):not(:disabled) { background: var(--cedar-color-primary-strong); border-color: var(--cedar-color-primary-strong); }
 button:disabled { opacity: var(--cedar-control-disabled-opacity); cursor: default; }
 #message:empty { display: none; }
 .finding-link { display: block; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; text-align: start; text-decoration: underline; cursor: pointer; }
@@ -60,8 +61,7 @@ cedar-embeddable-designer { display: block; height: 100%; }
 #server-issues-list { max-height: 25vh; overflow: auto; }
 /* A finding's location is one unbroken path, which breaks at any character rather than run past a narrow window. */
 #server-issues-list li { overflow-wrap: anywhere; }
-dialog { max-width: 34rem; color: var(--cedar-text-primary); font: inherit; border: 1px solid var(--cedar-border-rule); border-radius: var(--cedar-radius); padding: var(--cedar-space-6); background: var(--cedar-surface-raised); box-shadow: var(--cedar-shadow-overlay); }
-dialog::backdrop { background: var(--cedar-dialog-backdrop); }
+dialog { max-width: 34rem; font: inherit; }
 dialog h2 { display: flex; align-items: center; gap: var(--cedar-space-2); margin: 0 0 var(--cedar-space-4); color: var(--cedar-text-title); font-size: var(--cedar-font-size-artifact-title); font-weight: var(--cedar-font-weight-medium); line-height: var(--cedar-line-height-heading); }
 #version-icon, #version-icon svg { display: block; flex: none; width: var(--cedar-icon-size-default); height: var(--cedar-icon-size-default); }
 dialog form { display: flex; justify-content: flex-end; gap: var(--cedar-space-3); }
@@ -80,4 +80,3 @@ dialog form button[value=discard] { margin-inline-end: auto; }
 #back-icon, #back-icon svg { display: block; width: var(--cedar-icon-size-default); height: var(--cedar-icon-size-default); }
 
 #notices > button { margin: 0 var(--cedar-space-4) var(--cedar-space-2); }
-.draft-actions { display: flex; flex-wrap: wrap; gap: var(--cedar-space-2); }

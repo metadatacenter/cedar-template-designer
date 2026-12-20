@@ -1,7 +1,7 @@
 import {saveArtifact} from './helpers/validation.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BackendError, routeFor, workspaceReturn, canEdit, createBackend, storageArtifact, childSource, useDeploymentApi, openingMessage, saveMessage } from '../app/scripts/host-core.mjs';
+import { BackendError, DesignerCoordinator, routeFor, nextDraftVersion, workspaceReturn, canEdit, createBackend, storageArtifact, childSource, valueConstraintSource, valueConstraintDesignerConfig, useDeploymentApi, openingMessage, saveMessage } from '../app/scripts/host-core.mjs';
 import { t } from '../app/scripts/i18n.mjs';
 const base = 'https://resource.example';
 // A create or new version mints its identity on the deployment's base.
@@ -236,4 +236,164 @@ test('a save failure is described by what failed', () => {
   // A server message keeps its own words, without the space around it, and ends as a sentence.
   assert.equal(saveMessage(new BackendError(400, { message: ' Invalid. Folder identifier ' })),
     t('Error.RequestFailed', { status: 400, detail: `Invalid. Folder identifier. ${t('Error.EditsKept')}` }));
+  // Value-constraint feature switches keep the server message and do not trigger a reload/access loop.
+  const disabled = new BackendError(403, {
+    errorReasonKey: 'bindingWritesDisabled',
+    message: 'Value-constraint binding writes are disabled on this deployment.',
+  });
+  assert.match(saveMessage(disabled), /binding writes are disabled/);
+  const coordinator = new DesignerCoordinator(() => ({ valid: true, issues: [] }));
+  const designer = {
+    currentArtifact: structuredClone(artifact),
+    validationReport: { canSave: true, issues: [] },
+    validate: () => ({ canSave: true, issues: [] }),
+  };
+  coordinator.loaded({ artifact, etag: '"rev-1"', writable: true });
+  const attempt = coordinator.beginSave(designer);
+  coordinator.failed(disabled, attempt);
+  assert.equal(coordinator.reloadRequired, false);
+  assert.equal(coordinator.canRecheckAccess, false);
+});
+
+test('value-constraint routes, nextDraftVersion, valueConstraintSource, and detachBindings save work', async () => {
+  assert.deepEqual(routeFor('/value-constraints/create'), {
+    kind: 'value-constraint',
+    collection: 'value-constraints',
+    id: null,
+  });
+  assert.deepEqual(routeFor('/value-constraints/edit/11111111-1111-4111-8111-111111111111'), {
+    kind: 'value-constraint',
+    collection: 'value-constraints',
+    id: '11111111-1111-4111-8111-111111111111',
+  });
+  assert.equal(nextDraftVersion('1.2.3'), '1.2.4');
+  assert.equal(nextDraftVersion(null), '0.0.2');
+
+  const vcId = 'https://repo.example/value-constraints/11111111-1111-4111-8111-111111111111';
+  const calls = [];
+  const fakeReq = async (url, options = {}) => {
+    calls.push({ url, ...options });
+    if (url.includes('/search?')) {
+      return {
+        data: {
+          totalCount: 1,
+          resources: [{ '@id': vcId, 'schema:name': 'Code', resourceType: 'value-constraint', 'pav:version': '1.0.0', 'bibo:status': 'bibo:published' }],
+        },
+      };
+    }
+    if (url.endsWith('/versions')) {
+      return { data: [{ '@id': vcId, 'schema:name': 'Code', 'pav:version': '1.0.0', 'bibo:status': 'bibo:published' }] };
+    }
+    // An exact read is accepted only as the requested published revision.
+    return { data: { '@id': vcId, 'schema:name': 'Code', 'pav:version': '1.0.0', 'bibo:status': 'bibo:published' } };
+  };
+  const src = valueConstraintSource(fakeReq, base);
+  const page = await src.search('code', { signal: new AbortController().signal });
+  assert.equal(page.results.length, 1);
+  assert.equal(page.results[0].id, vcId);
+  const loaded = await src.load(vcId, { version: '1.0.0', signal: new AbortController().signal });
+  assert.equal(loaded['@id'], vcId);
+  assert.ok(calls[1].url.includes('exact_version=1.0.0'));
+  const versions = await src.versions(vcId, { signal: new AbortController().signal });
+  assert.equal(versions.length, 1);
+
+  const h = harness([{ data: { '@id': 'https://repo.example/template-fields/f1' }, etag: '"v2"' }]);
+  await saveArtifact({
+    ...h.options,
+    route: { kind: 'field', collection: 'template-fields', id: 'https://repo.example/template-fields/f1' },
+    artifact: { '@id': 'https://repo.example/template-fields/f1', 'schema:name': 'Detached field' },
+    detachBindings: true,
+  });
+  assert.ok(h.calls[h.calls.length - 1].url.endsWith('?detach_bindings=true'));
+});
+
+test('valueConstraintDesignerConfig routes reference search, saved vs unsaved expansion, and version diff', async () => {
+  const v1 = 'https://repo.example/value-constraints/11111111-1111-4111-8111-111111111111';
+  const v2 = 'https://repo.example/value-constraints/22222222-2222-4222-8222-222222222222';
+  const reqCalls = [];
+  const fetchCalls = [];
+  const fakeReq = async (url) => {
+    reqCalls.push(url);
+    if (url.includes('/search?')) {
+      return {
+        data: {
+          totalCount: 1,
+          resources: [{ '@id': v1, 'schema:name': 'Diseases', resourceType: 'value-constraint', 'pav:version': '1.0.0', 'bibo:status': 'bibo:published', datatype: 'iri' }],
+        },
+      };
+    }
+    if (url.includes('/expand?')) return { data: { status: 'complete', total: 2, totalCapped: false, offset: 0, limit: 50, members: [], diagnostics: [] } };
+    if (url.includes('/diff?')) return { data: { status: 'complete', addedCount: 1, removedCount: 0, newlyObsoleteCount: 0, labelsChangedCount: 0 } };
+    return { data: {} };
+  };
+  const fakeFetch = async (url, init) => {
+    fetchCalls.push({ url, init });
+    return { ok: true, status: 200, text: async () => JSON.stringify({ status: 'complete', total: 1, totalCapped: false, offset: 0, limit: 50, members: [], diagnostics: [] }) };
+  };
+  const cfg = valueConstraintDesignerConfig(fakeReq, base, 'https://terminology.example/', fakeFetch);
+  const found = await cfg.searchValueConstraints('dis');
+  assert.deepEqual(found, [{ id: v1, version: '1.0.0', name: 'Diseases', status: 'bibo:published', datatype: 'iri' }]);
+
+  await cfg.expandValueConstraint({
+    valueConstraints: { values: [] }, id: v2, version: '2.0.0', unsavedChanges: false, filter: 'mel', limit: 50, offset: 0, activeOnly: true,
+  });
+  assert.ok(reqCalls[1].includes('/value-constraints/22222222-2222-4222-8222-222222222222/expand?'));
+  assert.ok(reqCalls[1].includes('filter=mel'));
+  assert.ok(reqCalls[1].includes('activeOnly=true'));
+  assert.equal(fetchCalls.length, 0);
+
+  await cfg.expandValueConstraint({
+    valueConstraints: { values: [{ type: 'class' }] }, id: v2, version: '2.0.0', unsavedChanges: true, limit: 50, offset: 0, activeOnly: false,
+  });
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0].url, 'https://terminology.example/value-constraints/expand');
+
+  await cfg.diffValueConstraints(v2, v1, 'hu');
+  assert.ok(reqCalls[2].includes('/value-constraints/22222222-2222-4222-8222-222222222222/diff?against=value-constraints%2F11111111-1111-4111-8111-111111111111&lang=hu'));
+});
+
+test('valueConstraintDesignerConfig reads and opens a referenced revision, naming one the user may not read', async () => {
+  const id = 'https://repo.example/value-constraints/33333333-3333-4333-8333-333333333333';
+  const urls = [];
+  let answer = () => ({
+    data: {
+      '@id': id,
+      'schema:name': 'Count (2018392v1)',
+      'schema:description': 'Whole counts.',
+      'pav:version': '1.0.0',
+      'bibo:status': 'bibo:published',
+      _valueConstraints: { datatype: 'iri' },
+    },
+  });
+  const fakeReq = async (url) => {
+    urls.push(url);
+    if (url.includes('/search?')) {
+      return {
+        data: {
+          totalCount: 1,
+          resources: [{ '@id': id, 'schema:name': 'Count', 'schema:description': 'Whole counts.', resourceType: 'value-constraint', 'pav:version': '1.0.0', 'bibo:status': 'bibo:published', datatype: 'iri' }],
+        },
+      };
+    }
+    return answer();
+  };
+  const opened = [];
+  const cfg = valueConstraintDesignerConfig(fakeReq, base, '', undefined, { open: target => opened.push(target) });
+
+  assert.deepEqual(await cfg.searchValueConstraints('count'), [
+    { id, version: '1.0.0', name: 'Count', description: 'Whole counts.', status: 'bibo:published', datatype: 'iri' },
+  ]);
+  assert.deepEqual(await cfg.loadValueConstraint(id, '1.0.0'), {
+    id, version: '1.0.0', name: 'Count (2018392v1)', description: 'Whole counts.', status: 'bibo:published', datatype: 'iri',
+  });
+  assert.ok(urls[1].endsWith('/value-constraints/33333333-3333-4333-8333-333333333333?exact_version=1.0.0'));
+
+  answer = () => { throw new BackendError(404); };
+  assert.equal(await cfg.loadValueConstraint(id, '9.9.9'), null);
+  answer = () => { throw new BackendError(403); };
+  await assert.rejects(cfg.loadValueConstraint(id, '1.0.0'), error => error instanceof BackendError && error.status === 403);
+
+  cfg.openValueConstraint(id);
+  assert.deepEqual(opened, [id]);
+  assert.equal('openValueConstraint' in valueConstraintDesignerConfig(fakeReq, base, ''), false);
 });

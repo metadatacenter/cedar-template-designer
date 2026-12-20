@@ -4,7 +4,7 @@ import {saveArtifact} from './helpers/validation.mjs';
 // host may shorten an identity on that base and nothing else, and shortening must round-trip.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { identityIn, mintIdentity, resourceIri, resourcePathId, resourceSelector, useDeploymentApi, useDeploymentDomain } from '../app/scripts/resource-address.mjs';
+import { identityIn, mintIdentity, resourceIri, resourcePathId, resourceSelector, sameResource, useDeploymentApi, useDeploymentDomain } from '../app/scripts/resource-address.mjs';
 
 
 const UUID = '0f1e2d3c-4b5a-4968-8776-655443322110';
@@ -140,4 +140,30 @@ test('creates by POST, as before identities were sent, while the base is unknown
   assert.equal(calls[0].options.method, 'POST');
   assert.equal(calls[0].url, 'https://api.example/template-fields?folder_id=home');
   assert.equal(calls[0].options.body['@id'], null);
+});
+
+// A read by the UUID a REST path carries answers with the full identity. The server expands that
+// UUID onto its own base, so the answer is the same resource only on that base.
+test('compares a full identity with the selector forms of the same resource', () => {
+  const typed = collection => `${collection}/${UUID}`;
+  for (const [api, own] of [['https://resource.metadatacenter.org', 'https://repo.metadatacenter.org/'], [null, null]]) {
+    useDeploymentApi(api);
+    const full = `${own ?? 'https://repo.metadatacenter.orgx/'}value-constraints/${UUID}`;
+    for (const form of [full, UUID, typed('value-constraints')]) {
+      assert.equal(sameResource(full, form, 'value-constraints'), true, `${api} ${form}`);
+      assert.equal(sameResource(form, full, 'value-constraints'), true, `${api} ${form} reversed`);
+    }
+    assert.equal(sameResource(UUID, typed('value-constraints'), 'value-constraints'), true);
+    for (const other of [`${full.slice(0, -1)}1`, full.replace('value-constraints', 'template-fields'), `${full}/`, typed('template-fields'),
+      UUID.replace(/^0/, '1'), '', ' ', null, undefined, 7]) {
+      assert.equal(sameResource(full, other, 'value-constraints'), false, `${api} ${other}`);
+    }
+  }
+  // Once the base is known, a selector names the identity on it, never one on an earlier domain.
+  useDeploymentApi('https://resource.metadatacenter.org');
+  const legacy = `https://repo.metadatacenter.net/value-constraints/${UUID}`;
+  assert.equal(sameResource(legacy, UUID, 'value-constraints'), false);
+  assert.equal(sameResource(legacy, typed('value-constraints'), 'value-constraints'), false);
+  assert.equal(sameResource(legacy, legacy, 'value-constraints'), true);
+  assert.equal(sameResource(legacy, `https://repo.metadatacenter.org/value-constraints/${UUID}`, 'value-constraints'), false);
 });

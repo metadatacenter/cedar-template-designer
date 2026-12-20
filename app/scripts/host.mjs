@@ -5,125 +5,39 @@ document.getElementById('back-icon').innerHTML = iconSvg('back');
 document.getElementById('version-icon').innerHTML = iconSvg('new-record');
 const version = encodeURIComponent(window.cedarCacheControl || 'local');
 // The production host is bundled; these imports share one translation/state instance.
-import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, routeFor, workspaceReturn, canEdit, canCreate, createBackend, openingMessage, saveMessage, childSource, saveArtifact, DesignerCoordinator, waitForDesigner } from './host-core.mjs';
-import { DesignerDraftStore, draftScope, discardable } from './host-draft.mjs';
+import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, routeFor, nextDraftVersion, workspaceReturn, canEdit, canCreate, createBackend, openingMessage, saveMessage, childSource, valueConstraintSource, valueConstraintDesignerConfig, saveArtifact, DesignerCoordinator, waitForDesigner } from './host-core.mjs';
 import { DesignerPreferenceStore, preferenceScope } from './host-preferences.mjs';
 import { reusableSource, ReusableJournal } from './reusable-artifacts.mjs';
 import { t, counted, detectLanguage, setLanguage, localizeDocument } from './i18n.mjs';
 const language = setLanguage(detectLanguage(navigator.languages));
 localizeDocument(document);
-const ui = Object.fromEntries(['back', 'save', 'save-help', 'title', 'state', 'message', 'editor', 'version-dialog', 'version-message', 'version-explanation', 'reload', 'check-save', 'recheck-access', 'server-issues', 'server-issues-title', 'server-issues-list', 'draft-offer', 'draft-offer-text', 'restore-draft', 'discard-draft', 'draft-storage-error', 'sign-in-again'].map(id => [id, document.getElementById(id)]));
+const ui = Object.fromEntries(['back', 'save', 'create-version', 'save-help', 'title', 'state', 'message', 'editor', 'version-dialog', 'version-message', 'version-explanation', 'confirm-dialog', 'confirm-title', 'confirm-message', 'confirm-ok', 'reload', 'check-save', 'recheck-access', 'server-issues', 'server-issues-title', 'server-issues-list', 'sign-in-again'].map(id => [id, document.getElementById(id)]));
 // Payloads are checked with the meta-schema validator the designer carries, chosen once it is connected.
 let validateArtifact;
 const validatePayload = artifact => validateArtifact(artifact);
 const state = new DesignerCoordinator(validatePayload);
-let designer, leaving = false, discarded = false, returnUrl, route, saved = false, folderId, request, config, auth, draftStore, offeredDraft, lastKeptDraft = null, lastKeptRecovery = null;
+let designer, leaving = false, discarded = false, returnUrl, route, saved = false, folderId, request, config, auth;
 // The stored artifact is one the designer cannot read, so reloading it cannot help.
 let unreadable = false, openingAccessRefused = false, forwardedFindings;
 // Why a clean opening cannot be edited: 'published', 'access' to the artifact or 'folder' access to
 // create in. It decides what the page says, and whether an access check could change anything.
 let readOnlyReason = null;
 const READ_ONLY_MESSAGES = {published: 'Message.ReadOnlyPublished', access: 'Message.ReadOnly', folder: 'Message.ReadOnlyFolder'};
-// The same notices without Recheck access, for while that control is not shown, as during the offer of a retained draft.
-const READ_ONLY_MESSAGES_WITHOUT_RECHECK = {access: 'Message.ReadOnlyAskOwner', folder: 'Message.ReadOnlyFolderAskOwner'};
-// Whether the message area shows the read-only notice, which follows Recheck access when the offer is settled.
-let readOnlyNoticeShown = false;
 // The read that settles a lost create or new version was refused for the session.
 let creationCheckSignedOut = false;
-function message(text, error = false) { ui.message.textContent = text; ui.message.dataset.tone = error ? 'error' : 'info'; readOnlyNoticeShown = false; }
-/** Say why a clean opening is read only, naming Recheck access only while it is shown. Call after update(). */
+function message(text, error = false) { ui.message.textContent = text; ui.message.dataset.tone = error ? 'error' : 'info'; }
+/** Say why a clean opening is read only. Call after update(). */
 function showReadOnlyNotice() {
-  const key = ui['recheck-access'].hidden ? READ_ONLY_MESSAGES_WITHOUT_RECHECK[readOnlyReason] ?? READ_ONLY_MESSAGES[readOnlyReason] : READ_ONLY_MESSAGES[readOnlyReason];
-  message(t(key));
-  readOnlyNoticeShown = true;
-}
-/**
- * What the page says once a retained draft is restored. While saving stays blocked, it names only the
- * recovery control the page shows; Check whether it saved and Recheck access are never shown together,
- * and Sign in again is always shown beside Recheck access. Call after update().
- */
-function restoredMessage() {
-  if (!state.reloadRequired) return t('Draft.Restored');
-  return t(!ui['check-save'].hidden ? 'Draft.RestoredCheckSave' : !ui['recheck-access'].hidden ? 'Draft.RestoredRecheckAccess' :
-    !ui['sign-in-again'].hidden ? 'Draft.RestoredSignIn' : 'Draft.RestoredBlocked');
+  message(t(READ_ONLY_MESSAGES[readOnlyReason]));
 }
 function dirty(validation) { return !leaving && state.dirty(designer, validation); }
 /** Show `key`'s text in `element`, and keep it there when the language changes. */
 function localize(element, key) { element.dataset.i18n = key; element.textContent = t(key); }
-// A new field opens its type chooser as a dialog over the whole page, which would cover the offer of a
-// retained draft and leave neither Restore nor Discard reachable. The chooser waits for that decision.
-function choiceWouldCoverOffer() { return route?.kind === 'field' && !route.id && Boolean(offeredDraft); }
 // A published artifact stays read only whatever access the person has, so neither checking access
 // again nor signing in again is offered for one.
 function canRecheckOpeningAccess() {
-  return !offeredDraft && !dirty() && ((state.loadFailed && openingAccessRefused) ||
+  return !dirty() && ((state.loadFailed && openingAccessRefused) ||
     (state.ready && !state.writable && !state.reloadRequired && readOnlyReason !== 'published'));
-}
-function keepDraft(attempt, isDirty) {
-  if (leaving || !draftStore || !designer || offeredDraft || !state.ready || (state.saving && !attempt?.write) || typeof designer.captureDraft !== 'function') return;
-  try {
-    const keep = (isDirty ?? dirty()) || state.reloadRequired || Boolean(attempt?.write);
-    if (keep) {
-      const draft = designer.captureDraft();
-      const recoverySig = state.recoverySignature(attempt);
-      if (
-        recoverySig !== null &&
-        ui['draft-storage-error'].hidden &&
-        lastKeptDraft &&
-        lastKeptDraft.scope === draftStore.scope &&
-        lastKeptDraft.state === draft?.state &&
-        lastKeptDraft.recoverySig === recoverySig
-      ) {
-        return;
-      }
-      const coordinatorJson =
-        recoverySig !== null && lastKeptRecovery && lastKeptRecovery.sig === recoverySig
-          ? lastKeptRecovery.json
-          : JsonSourcePolicy.stringify(state.captureRecovery(attempt));
-      draftStore.writeSerialized(draft, coordinatorJson);
-      if (recoverySig !== null) {
-        lastKeptRecovery = { sig: recoverySig, json: coordinatorJson };
-        lastKeptDraft = { scope: draftStore.scope, state: draft?.state, recoverySig };
-      } else {
-        lastKeptDraft = null;
-      }
-    } else {
-      draftStore.clear();
-      lastKeptDraft = null;
-    }
-    ui['draft-storage-error'].hidden = true;
-  } catch {
-    lastKeptDraft = null;
-    ui['draft-storage-error'].hidden = false;
-  }
-}
-function clearDraft() {
-  lastKeptDraft = null;
-  try { draftStore?.clear(); offeredDraft = null; } catch { ui['draft-storage-error'].hidden = false; }
-}
-// Follow the address to the saved artifact without writing a snapshot. A confirmed write makes the
-// create journal obsolete, and a snapshot for an address whose artifact has not been read back
-// could not be restored; the next update writes or clears the new address's draft.
-function bindDraftStoreToAddress() {
-  const scope = draftScope(config.resourceRestAPI, auth.getParsedToken().sub,
-    { ...route, id: route.id ? resourcePathId(route.id) : '' }, folderId);
-  if (draftStore?.scope === scope) return;
-  lastKeptDraft = null;
-  try { draftStore?.clear(); } catch { ui['draft-storage-error'].hidden = false; }
-  draftStore = new DesignerDraftStore(scope);
-}
-function selectDraftStore() {
-  const previous = draftStore;
-  const scope = draftScope(config.resourceRestAPI, auth.getParsedToken().sub,
-    { ...route, id: route.id ? resourcePathId(route.id) : '' }, folderId);
-  const next = new DesignerDraftStore(scope);
-  if (previous && previous.scope !== scope) {
-    lastKeptDraft = null;
-    // Store the confirmed identity before removing the old route's journal.
-    try { next.write(next.capture(designer, state)); previous.clear(); }
-    catch { ui['draft-storage-error'].hidden = false; }
-  }
-  draftStore = next;
 }
 // A long list of server findings scrolls within its notice. While it scrolls it is a tab stop named by its
 // count, so a keyboard can scroll it. A list that fits adds no stop. Its findings, opening the notice and
@@ -150,14 +64,11 @@ function update() {
     forwardedFindings = findingsKey;
     designer.validationFindings = report.server.map(({location, message, severity}) => ({location: location || '', message, severity}));
   }
-  ui.save.disabled = !report.canSave || Boolean(offeredDraft);
-  ui['draft-offer'].hidden = !offeredDraft;
-  // An artifact never saved has no stored version to go back to, so its offer says discarding starts again.
-  localize(ui['draft-offer-text'], route?.id ? 'Draft.Offer' : 'Draft.OfferNew');
-  if (offeredDraft) ui.editor.setAttribute('data-draft-pending', '');
-  else ui.editor.removeAttribute('data-draft-pending');
-  ui['restore-draft'].disabled = state.saving || state.checking || !designer || (!state.ready && !state.loadFailed);
-  ui['discard-draft'].disabled = state.saving || state.checking;
+  ui.save.disabled = !report.canSave;
+  if (ui['create-version']) {
+    ui['create-version'].hidden = !(route?.kind === 'value-constraint' && readOnlyReason === 'published' && state.ready && !state.loadFailed);
+    ui['create-version'].disabled = state.saving || state.checking;
+  }
   ui.reload.hidden = !(state.loadFailed || state.reloadRequired) || state.uncertainCreation || unreadable || canRecheckOpeningAccess();
   ui.reload.disabled = state.saving || state.checking;
   // Reloading drops what the designer holds, so while it holds changes the button says it discards them.
@@ -202,20 +113,13 @@ function update() {
   ui.state.textContent = t(state.loadFailed ? 'State.LoadFailed' : !state.ready ? 'Page.Loading' : state.canCheckSave ? 'State.SaveUnconfirmed' :
     state.canRecheckAccess ? 'State.SavingBlocked' : state.reloadRequired ? 'State.ReloadRequired' : state.saving ? 'State.Saving' : !state.writable ? 'State.ReadOnly' : isDirty ? 'State.Modified' : saved ? 'State.Saved' : 'State.Unmodified');
   if (designer) {
-    designer.readOnly = !state.writable || choiceWouldCoverOffer();
-    designer.inert = !state.ready || state.loadFailed || state.saving || Boolean(offeredDraft);
+    designer.readOnly = !state.writable;
+    designer.inert = !state.ready || state.loadFailed || state.saving;
   }
-  // While a retained draft waits for Restore or Discard, the designer is inert and nothing in the
-  // editor can take focus. The editor itself then takes a Tab stop, so the keyboard can scroll the
-  // work on show, which at a large text size runs past the screen, before choosing.
-  if (offeredDraft && designer) ui.editor.setAttribute('tabindex', '0');
-  else ui.editor.removeAttribute('tabindex');
-  keepDraft(undefined, isDirty);
 }
 window.addEventListener('pagehide', () => { request?.dispose(); state.dispose(); });
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 window.addEventListener('beforeunload', event => {
-  keepDraft();
   if (!leaving && (dirty() || state.saving)) { event.preventDefault(); event.returnValue = ''; }
   else request?.dispose();
 });
@@ -242,14 +146,28 @@ async function reopen(attempt) {
   state.reloadRequired = !loaded.etag;
   return true;
 }
-ui.back.addEventListener('click', () => {
-  if (!returnUrl || state.saving || (dirty() && !window.confirm(t('Message.ConfirmDiscard')))) return;
-  if (!state.reloadRequired && !offeredDraft) clearDraft();
+function confirmAction(titleKey, messageKey, confirmKey) {
+  const dialog = ui['confirm-dialog'];
+  if (!dialog || dialog.open) return Promise.resolve(false);
+  ui['confirm-title'].textContent = t(titleKey);
+  ui['confirm-message'].textContent = t(messageKey);
+  ui['confirm-ok'].textContent = t(confirmKey);
+  dialog.returnValue = 'cancel';
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), { once: true });
+    dialog.showModal();
+  });
+}
+ui.back.addEventListener('click', async () => {
+  if (!returnUrl || state.saving) return;
+  if (dirty() && !(await confirmAction('Confirm.DiscardTitle', 'Message.ConfirmDiscard', 'Confirm.Discard'))) return;
+  if (!returnUrl || state.saving) return;
   leave();
 });
-ui.reload.addEventListener('click', () => {
-  if (state.saving || state.checking || state.uncertainCreation || (dirty() && !window.confirm(t('Message.ConfirmReload')))) return;
-  if (!state.loadFailed) clearDraft();
+ui.reload.addEventListener('click', async () => {
+  if (state.saving || state.checking || state.uncertainCreation) return;
+  if (!state.loadFailed && dirty() && !(await confirmAction('Confirm.ReloadTitle', 'Message.ConfirmReload', 'Confirm.Reload'))) return;
+  if (state.saving || state.checking || state.uncertainCreation) return;
   leaving = true; location.reload();
 });
 /** Read a resource, answering null when the server reports that it does not exist. */
@@ -291,7 +209,6 @@ async function settleCreation(check, creation) {
         state.reloadRequired = !created.etag;
       } catch { /* The submitted projection stays the baseline the designer is compared with. */ }
     }
-    selectDraftStore();
   }
   if (result === 'obsolete') return;
   if (result === 'adopted') { message(t('Message.SavedNewIdentity'), true); return; }
@@ -327,31 +244,8 @@ async function checkRecovery() {
 ui['check-save'].addEventListener('click', checkRecovery);
 ui['recheck-access'].addEventListener('click', checkRecovery);
 ui['sign-in-again'].addEventListener('click', () => {
-  if (!draftStore || !auth || state.saving || state.checking) return;
-  if (canRecheckOpeningAccess()) { auth.doLogin(); return; }
-  try {
-    draftStore.write(offeredDraft ?? draftStore.capture(designer, state));
-    ui['draft-storage-error'].hidden = true;
-    auth.doLogin();
-  } catch { ui['draft-storage-error'].hidden = false; }
-});
-ui['restore-draft'].addEventListener('click', () => {
-  if (!offeredDraft || !designer || state.saving || state.checking || (!state.ready && !state.loadFailed)) return;
-  if (dirty() && !window.confirm(t('Message.ConfirmDiscard'))) return;
-  try {
-    // Validate host state separately before the component atomically adopts its snapshot.
-    const candidate = new DesignerCoordinator(validatePayload); candidate.restoreRecovery(offeredDraft.coordinator);
-    designer.restoreDraft(offeredDraft.draft);
-    state.restoreRecovery(offeredDraft.coordinator);
-    offeredDraft = null; ui.editor.hidden = false;
-    update();
-    message(restoredMessage(), state.reloadRequired);
-  } catch { message(t('Draft.Invalid'), true); }
-});
-ui['discard-draft'].addEventListener('click', () => {
-  if (!offeredDraft || state.saving || state.checking) return;
-  if (!discardable(offeredDraft)) { message(t('Draft.UnknownCreate'), true); return; }
-  if (window.confirm(t('Message.ConfirmDiscard'))) { clearDraft(); update(); if (readOnlyNoticeShown) showReadOnlyNotice(); }
+  if (!auth || state.saving || state.checking) return;
+  auth.doLogin();
 });
 function confirmVersion(impact) {
   const count = impact.numberOfInstances;
@@ -374,18 +268,45 @@ function confirmVersion(impact) {
     dialog.showModal();
   });
 }
+ui['create-version']?.addEventListener('click', async () => {
+  if (!route?.id || route.kind !== 'value-constraint' || state.saving || state.checking) return;
+  ui['create-version'].disabled = true;
+  message(t('Message.CreatingNewVersion'));
+  try {
+    const newVersion = nextDraftVersion(state.stored?.['pav:version']);
+    const { data } = await request(`${config.resourceRestAPI}/command/create-draft-artifact`, {
+      method: 'POST',
+      body: {
+        '@id': resourceSelector(route.id),
+        newVersion,
+        folderId: folderId ? resourceSelector(folderId) : null,
+        propagateSharing: true,
+        newFolderName: null,
+      },
+    });
+    const newId = data?.['@id'];
+    if (typeof newId !== 'string' || TextPolicy.isBlank(newId)) throw new Error(t('Error.InvalidArtifact'));
+    const nextUrl = new URL(`/value-constraints/edit/${encodeURIComponent(resourcePathId(newId))}`, location.origin);
+    if (folderId) nextUrl.searchParams.set('folderId', folderId);
+    leaving = true;
+    location.assign(nextUrl.href);
+  } catch (error) {
+    message(saveMessage(error), true);
+    update();
+  }
+});
 ui.save.addEventListener('click', async () => {
   let attempt;
   try {
-    if (offeredDraft) return;
     attempt = state.beginSave(designer);
     if (!attempt) return;
     update(); message(t('State.Saving'));
     const result = await saveArtifact({ request, base: config.resourceRestAPI, route,
       artifact: attempt.artifact, etag: state.etag, folderId, confirmVersion,
+      detachBindings: Boolean(designer.hasDetachedBindings),
       // Every attempt of a create or new version reuses one identity until a write under it is confirmed.
       identity: () => state.identity(() => mintIdentity(route.collection)),
-      stillCurrent: () => state.matches(attempt, designer), onWrite: write => { attempt.write = write; keepDraft(attempt); } });
+      stillCurrent: () => state.matches(attempt, designer), onWrite: write => { attempt.write = write; } });
     if (!attempt.current()) return;
     if (!result) { message(t(discarded ? 'Message.ChangesDiscarded' : 'Message.ChangesKept')); return; }
     if (!result.data || typeof result.data['@id'] !== 'string' || TextPolicy.isBlank(result.data['@id'])) {
@@ -401,11 +322,7 @@ ui.save.addEventListener('click', async () => {
     const address = new URL(location.href);
     address.pathname = `/${route.kind}s/edit/${encodeURIComponent(resourcePathId(route.id))}`;
     window.history.replaceState(null, '', address.href);
-    // A reload from here on opens the saved address, so the draft follows it now rather than after
-    // the read-back below: a page that unloads in between must not leave a create draft behind.
-    if (newIdentity && state.matches(attempt, designer)) bindDraftStoreToAddress();
     if (newIdentity && state.matches(attempt, designer) && await reopen(attempt)) {
-      selectDraftStore();
       message(state.reloadRequired ? t('Error.NoValidator') : '', state.reloadRequired);
       return;
     }
@@ -417,9 +334,7 @@ ui.save.addEventListener('click', async () => {
     state.committed(attempt, result.etag, newIdentity, confirmedWrite);
     if (newIdentity) {
       // The reply establishes the identity even when readback cannot establish content.
-      // Keep the reload guard and bind the retained draft to that confirmed identity.
       state.stored['@id'] = route.id;
-      selectDraftStore();
     }
     if (state.canCheckSave) message(t('Error.SavedVerificationUnavailable'), true);
     else if (edited) message(t(newIdentity ? 'Message.SavedNewIdentity' : 'Message.SavedWithChanges') + (!result.etag ? ' ' + t('Error.NoValidator') : ''), state.reloadRequired);
@@ -442,16 +357,17 @@ async function loadScript(name, digest, file = `${name}.js`) {
   });
 }
 /** A file the page needs before it can open, read whole or refused with the reason given. */
-async function readJson(url, failure, options) {
+async function readJson(request, failure) {
   let response;
-  try { response = await fetch(url, options); } catch { throw new Error(t('Error.Unreachable')); }
+  try { response = await request; } catch { throw new Error(t('Error.Unreachable')); }
   if (!response.ok) throw new Error(t(failure));
   try { return await response.json(); } catch { throw new Error(t(failure)); }
 }
 async function loadComponents() {
-  const manifest = await readJson(`components/manifest.json?v=${version}`, 'Error.ManifestLoad', { cache: 'no-store' });
+  const manifest = await readJson(window.cedarEditorManifest ??
+    fetch(`components/manifest.json?v=${version}`, { cache: 'no-store' }), 'Error.ManifestLoad');
   const loadedScripts = new Set();
-  for (const name of ['cedar-embeddable-editor', 'cedar-embeddable-term-picker', 'cedar-embeddable-designer']) {
+  for (const name of ['cedar-embeddable-editor', 'cedar-embeddable-value-constraint-designer', 'cedar-embeddable-designer']) {
     const entry = manifest?.[name];
     const digest = entry?.delivery?.sha256 ?? entry?.sha256;
     const file = entry?.delivery?.file ?? `${name}.js`;
@@ -467,8 +383,9 @@ try {
   route = routeFor(location.pathname === '/' ? '/templates/create' : location.pathname);
   // The address says which designer this is, so the heading waits for nothing the page loads. A narrow
   // window shortens the heading with an ellipsis, so its title holds the whole of it.
-  ui.title.textContent = ui.title.title = t(`Header.Title.${route.kind}`);
-  config = await readJson(`config/host.json?v=${version}`, 'Error.ConfigurationLoad');
+  const titleKind = route.kind === 'value-constraint' ? 'valueConstraint' : route.kind;
+  ui.title.textContent = ui.title.title = t(`Header.Title.${titleKind}`);
+  config = await readJson(fetch(`config/host.json?v=${version}`), 'Error.ConfigurationLoad');
   useDeploymentApi(config.resourceRestAPI);
   const params = new URLSearchParams(location.search);
   folderId = params.get('folderId');
@@ -484,27 +401,53 @@ try {
     const openingArtifact = route.id ? openingWork(Promise.all([
       request(artifactUrl()), request(`${artifactUrl()}/report`),
     ])) : null;
-    // Existing records and explicit destinations can find their scoped retained draft before profile loading.
-    if (route.id || folderId) {
-      selectDraftStore();
-      try { offeredDraft = draftStore.read(); } catch { ui['draft-storage-error'].hidden = false; }
-    }
     const { data: profile } = await request(`${config.userRestAPI}/users/${encodeURIComponent(auth.getParsedToken().sub)}`);
     folderId ||= profile.homeFolderId;
-    if (!draftStore) {
-      selectDraftStore();
-      try { offeredDraft = draftStore.read(); } catch { ui['draft-storage-error'].hidden = false; }
-    }
     await components;
-    const elementName = route.kind === 'field' ? 'cedar-embeddable-field-designer' : 'cedar-embeddable-designer';
-    await waitForDesigner(customElements);
-    if (!customElements.get(elementName)) throw new Error(t('Error.MissingFieldDesigner'));
+    const elementName = route.kind === 'field'
+      ? 'cedar-embeddable-field-designer'
+      : route.kind === 'value-constraint'
+        ? 'cedar-embeddable-value-constraint-designer'
+        : 'cedar-embeddable-designer';
+    const bundleAnchor = route.kind === 'value-constraint'
+      ? 'cedar-embeddable-term-picker'
+      : 'cedar-embeddable-designer';
+    await waitForDesigner(customElements, 30000, bundleAnchor);
+    if (!customElements.get(elementName)) {
+      throw new Error(t(route.kind === 'value-constraint' ? 'Error.MissingValueConstraintDesigner' : 'Error.MissingFieldDesigner'));
+    }
     designer = document.createElement(elementName);
     // CED reads the host's language before it renders. A CED build without the property ignores it.
     designer.language = language;
     // Suppress authoring UI (including the field chooser) until loading and permissions finish.
     designer.readOnly = true;
-    designer.config = { terminologyBaseUrl: config.terminologyBaseUrl, bridgeBaseUrl: config.bridgeBaseUrl };
+    // A value constraint opens in a tab of its own, in the folder this designer was opened from.
+    const openValueConstraint = id => {
+      const address = new URL(`/value-constraints/edit/${encodeURIComponent(resourcePathId(id))}`, location.origin);
+      if (folderId) address.searchParams.set('folderId', folderId);
+      window.open(address.href, '_blank', 'noopener,noreferrer');
+    };
+    if (route.kind === 'value-constraint') {
+      const valueConstraintDesigner = designer;
+      const vcHost = valueConstraintDesignerConfig(request, config.resourceRestAPI, config.terminologyBaseUrl, fetch, {
+        open: openValueConstraint,
+      });
+      valueConstraintDesigner.config = {
+        terminologyBaseUrl: config.terminologyBaseUrl,
+        searchValueConstraints: vcHost.searchValueConstraints,
+        loadValueConstraint: vcHost.loadValueConstraint,
+        openValueConstraint: vcHost.openValueConstraint,
+        expandValueConstraint: vcHost.expandValueConstraint,
+        diffValueConstraints: vcHost.diffValueConstraints,
+      };
+    } else {
+      designer.config = { terminologyBaseUrl: config.terminologyBaseUrl, bridgeBaseUrl: config.bridgeBaseUrl };
+    }
+    if (route.kind !== 'value-constraint') {
+      designer.valueConstraintSource = valueConstraintSource(request, config.resourceRestAPI, {
+        open: openValueConstraint,
+      });
+    }
     designer.childSource = { ...childSource(request, config.resourceRestAPI),
       ...reusableSource(request, config.resourceRestAPI, {
         context: () => ({ route, etag: state.etag, writable: state.ready && state.writable && !state.saving && !state.reloadRequired,
@@ -557,20 +500,17 @@ try {
     } else {
       if (!folderId) throw new Error(t('Error.NoFolder'));
       const {data: folder} = await request(`${config.resourceRestAPI}/folders/${encodeURIComponent(resourcePathId(folderId))}`);
-      designer.newArtifact(route.kind === 'field' ? undefined : route.kind);
+      designer.newArtifact(route.kind === 'field' || route.kind === 'value-constraint' ? undefined : route.kind);
       state.loaded({writable: canCreate(folder)});
       readOnlyReason = state.writable ? null : 'folder';
     }
-    designer.readOnly = !state.writable || choiceWouldCoverOffer();
+    designer.readOnly = !state.writable;
     ui.editor.hidden = false;
     update();
     if (!state.reloadRequired) { if (state.writable) message(''); else showReadOnlyNotice(); }
   }
 } catch (error) {
-  // A freshly loaded component can restore a retained draft even if the server read failed.
-  if (!offeredDraft || typeof designer?.restoreDraft !== 'function') {
-    ui.editor.replaceChildren(); designer = null;
-  }
+  ui.editor.replaceChildren(); designer = null;
   openingAccessRefused = [401, 403].includes(error.status);
   state.failLoad();
   update();
