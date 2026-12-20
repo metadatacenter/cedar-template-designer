@@ -225,10 +225,38 @@ test('the datatype a search result carries reaches CED and CEVCD, and its absenc
   const params = new URL(urls[0]).searchParams;
   assert.equal(params.get('resource_types'), 'value-constraint');
   assert.equal(params.get('publication_status'), 'bibo:published');
-  // The host leaves datatype filtering to the designers, which offer an incompatible result as unavailable.
+  // A search that names no datatype asks the server for every datatype.
   assert.equal(params.has('datatype'), false);
 
   const found = await valueConstraintDesignerConfig(request, base, '').searchValueConstraints('d');
   assert.deepEqual(found.map(item => [item.id, item.datatype]), [[v1, 'iri'], [v2, 'xsd:string'], [rows[2]['@id'], undefined]]);
   assert.equal('datatype' in found[2], false);
+});
+
+test('a search forwards the datatypes it names to the server and omits the filter otherwise', async () => {
+  const { urls, request } = backend(() => ({ totalCount: 0, resources: [] }));
+  const source = valueConstraintSource(request, base);
+  await source.search('d', { signal, datatypes: ['xsd:date', 'xsd:dateTime'] });
+  await source.search('d', { signal, cursor: '25', datatypes: ['xsd:string'] });
+  await source.search('d', { signal, datatypes: [] });
+  await source.search('d', { signal });
+  await source.search('d');
+  const sent = urls.map(url => new URL(url).searchParams);
+  assert.equal(sent[0].get('datatype'), 'xsd:date,xsd:dateTime');
+  assert.equal(sent[1].get('datatype'), 'xsd:string');
+  assert.equal(sent[1].get('offset'), '25');
+  for (const params of sent.slice(2)) assert.equal(params.has('datatype'), false);
+  for (const params of sent) {
+    assert.equal(params.get('resource_types'), 'value-constraint');
+    assert.equal(params.get('publication_status'), 'bibo:published');
+  }
+});
+
+test("CEVCD's reference search asks the server for coded value constraints only", async () => {
+  const { urls, request } = backend(() => ({ totalCount: 0, resources: [] }));
+  await valueConstraintDesignerConfig(request, base, '').searchValueConstraints('dis');
+  const params = new URL(urls[0]).searchParams;
+  assert.equal(params.get('datatype'), 'iri');
+  assert.equal(params.get('q'), 'dis');
+  assert.equal(params.get('resource_types'), 'value-constraint');
 });

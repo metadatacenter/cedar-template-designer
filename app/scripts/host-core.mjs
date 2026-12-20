@@ -229,7 +229,7 @@ function historyRows(data) {
 
 export function valueConstraintSource(request, base, { open } = {}) {
   return {
-    async search(query, { signal, cursor = '0' }) {
+    async search(query, { signal, cursor = '0', datatypes } = {}) {
       const offset = Number(cursor);
       if (!Number.isSafeInteger(offset) || offset < 0) throw new Error(t('Error.InvalidSearchCursor'));
       const params = new URLSearchParams({
@@ -239,6 +239,8 @@ export function valueConstraintSource(request, base, { open } = {}) {
         limit: '25',
         offset: String(offset),
       });
+      // The resource server matches any of the listed datatypes; an unfiltered search omits the parameter.
+      if (Array.isArray(datatypes) && datatypes.length > 0) params.set('datatype', datatypes.join(','));
       const { data } = await request(`${base}/search?${params}`, { signal });
       const rows = data?.resources;
       if (!Array.isArray(rows) || !Number.isSafeInteger(data.totalCount) || data.totalCount < rows.length) {
@@ -290,7 +292,8 @@ export function valueConstraintDesignerConfig(request, resourceBase, terminology
   const terminologyRoot = terminologyBase ? terminologyBase.replace(/\/+$/, '') : '';
   return {
     async searchValueConstraints(query) {
-      const { results } = await source.search(query, {});
+      // CEVCD references and excludes only coded value constraints.
+      const { results } = await source.search(query, { datatypes: ['iri'] });
       return results
         .filter(item => typeof item.version === 'string' && !TextPolicy.isBlank(item.version))
         .map(item => ({
