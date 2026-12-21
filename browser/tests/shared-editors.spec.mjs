@@ -184,3 +184,16 @@ test('shared script failure uses the existing load failure and retry experience'
   await expect(page.locator('#reload')).toBeVisible();
   await expect(page.locator('#editor')).toBeHidden();
 });
+
+test('an authenticated terminology script failure is still reported and cleaned up', async ({ page }) => {
+  const errors = [];
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  await host(page, 'template', 'create', true, {
+    shared: true,
+    openingFailure: {request: 'terminology', answer: route => route.abort('failed')},
+    // The designer may open independently of its optional terminology integration.
+    waitForEditor: false,
+  });
+  await expect.poll(() => errors).toContain('CEDAR terminology integration failed to load');
+  await expect(page.locator('script[src*="cedar-terminology-"]')).toHaveCount(0);
+});
