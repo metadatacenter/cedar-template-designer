@@ -390,11 +390,12 @@ try {
   const params = new URLSearchParams(location.search);
   folderId = params.get('folderId');
   returnUrl = workspaceReturn(config.workspaceFrontend, params.get('returnTo'), folderId);
-  // Static component bytes need no session. Download them during SSO, without mounting an editor.
-  const components = openingWork(loadComponents());
   auth = new window.KeycloakUserHandler();
   const authenticated = await new Promise((resolve, reject) => auth.initUserHandler(resolve, cause => reject(new Error(t('Error.SignIn'), { cause }))));
   if (!authenticated) { auth.doLogin(); } else {
+    // The public manifest can prefetch during sign-in. Executing the shared bundle starts a
+    // second script load, which WebKit cancels as a failure if this page redirects to login.
+    const components = openingWork(loadComponents());
     request = createBackend(auth, crypto.randomUUID());
     // These authenticated reads are independent. Keep the editor hidden and inert until all
     // opening checks pass; an early artifact response never grants permission to edit it.
