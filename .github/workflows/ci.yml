@@ -171,9 +171,9 @@ jobs:
   performance:
     name: Designer and equivalent CEF performance
     needs: package
-    uses: metadatacenter/cedar-development/.github/workflows/frontend-performance-paired.yml@35e86ce311b4e4f425905e3db809842995f2bb7f
+    uses: metadatacenter/cedar-development/.github/workflows/frontend-performance-paired.yml@e4e1aff83d10f2b5c8672e6bf0edb3689439892a
     with:
       component: designer
       baseline-ref: ${{ needs.package.outputs.performance-baseline }}
       candidate-artifact: designer-performance-app
-      harness-ref: 35e86ce311b4e4f425905e3db809842995f2bb7f
+      harness-ref: e4e1aff83d10f2b5c8672e6bf0edb3689439892a
