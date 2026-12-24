@@ -5,7 +5,7 @@ document.getElementById('back-icon').innerHTML = iconSvg('back');
 document.getElementById('version-icon').innerHTML = iconSvg('new-record');
 const version = encodeURIComponent(window.cedarCacheControl || 'local');
 // The production host is bundled; these imports share one translation/state instance.
-import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, routeFor, nextDraftVersion, workspaceReturn, canEdit, canCreate, createBackend, openingMessage, saveMessage, childSource, valueConstraintSource, valueConstraintDesignerConfig, saveArtifact, DesignerCoordinator, waitForDesigner } from './host-core.mjs';
+import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, routeFor, nextDraftVersion, workspaceReturn, canEdit, canCreate, createBackend, openingMessage, saveMessage, childSource, categorySource, valueConstraintSource, valueConstraintDesignerConfig, saveArtifact, DesignerCoordinator, waitForDesigner } from './host-core.mjs';
 import { DesignerPreferenceStore, preferenceScope } from './host-preferences.mjs';
 import { reusableSource, ReusableJournal } from './reusable-artifacts.mjs';
 import { t, counted, detectLanguage, setLanguage, localizeDocument } from './i18n.mjs';
@@ -428,6 +428,8 @@ try {
       if (folderId) address.searchParams.set('folderId', folderId);
       window.open(address.href, '_blank', 'noopener,noreferrer');
     };
+    const categories = categorySource(request, config.resourceRestAPI,
+      { collection: route.collection, stored: () => route.id, language });
     if (route.kind === 'value-constraint') {
       const valueConstraintDesigner = designer;
       const vcHost = valueConstraintDesignerConfig(request, config.resourceRestAPI, config.terminologyBaseUrl, fetch, {
@@ -440,6 +442,7 @@ try {
         openValueConstraint: vcHost.openValueConstraint,
         expandValueConstraint: vcHost.expandValueConstraint,
         diffValueConstraints: vcHost.diffValueConstraints,
+        categorySource: categories,
       };
     } else {
       designer.config = { terminologyBaseUrl: config.terminologyBaseUrl, bridgeBaseUrl: config.bridgeBaseUrl };
@@ -448,6 +451,7 @@ try {
       designer.valueConstraintSource = valueConstraintSource(request, config.resourceRestAPI, {
         open: openValueConstraint,
       });
+      designer.categorySource = categories;
     }
     designer.childSource = { ...childSource(request, config.resourceRestAPI),
       ...reusableSource(request, config.resourceRestAPI, {

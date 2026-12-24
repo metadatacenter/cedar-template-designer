@@ -283,6 +283,97 @@ export function valueConstraintSource(request, base, { open } = {}) {
   };
 }
 
+const isCategory = value => value && typeof value['@id'] === 'string' && !TextPolicy.isBlank(value['@id']) &&
+  typeof value['schema:name'] === 'string' && !TextPolicy.isBlank(value['schema:name']);
+/** A category's path as its label. The root holds every category and says nothing of any one, so it is left out. */
+const categoryLabel = path => path.slice(1).map(category => category['schema:name']).join(' / ');
+
+/** Every category below the root as `{ id, label, capabilities }`, each after its parent, with siblings in name order. */
+function categoriesIn(root, language) {
+  const order = new Intl.Collator(language, { numeric: true, sensitivity: 'base' });
+  const seen = new Set(), found = [];
+  const visit = path => {
+    const node = path.at(-1);
+    const capabilities = node?.currentUserPermissions?.capabilities;
+    if (!isCategory(node) || seen.has(node['@id']) || !Array.isArray(node.children) || !Array.isArray(capabilities)) {
+      throw new Error(t('Error.InvalidCategories'));
+    }
+    seen.add(node['@id']);
+    if (path.length > 1) {
+      found.push({
+        id: node['@id'],
+        label: categoryLabel(path),
+        capabilities,
+        ancestorIds: path.slice(1, -1).map(c => c['@id']),
+      });
+    }
+    const children = node.children.every(isCategory)
+      ? [...node.children].sort((a, b) => order.compare(a['schema:name'], b['schema:name'])) : node.children;
+    for (const child of children) visit([...path, child]);
+  };
+  visit([root]);
+  return found;
+}
+
+/**
+ * The categories of the artifact this page has stored, for either designer's Categories tab.
+ * `stored` answers the artifact's identity, or null before its first save. A category can be added or
+ * removed by someone who may edit the artifact and may use the category.
+ */
+export function categorySource(request, base, { collection, stored, language }) {
+  const read = async signal => {
+    const id = stored();
+    if (!id) return null;
+    const [{ data: report }, { data: tree }] = await Promise.all([
+      request(`${base}/${collection}/${encodeURIComponent(resourcePathId(id))}/report`, { signal }),
+      request(`${base}/categories/tree`, { signal }),
+    ]);
+    const categories = categoriesIn(tree, language);
+    const paths = report?.categories ?? [];
+    if (!Array.isArray(paths) || !paths.every(path => Array.isArray(path) && path.length && path.every(isCategory))) {
+      throw new Error(t('Error.InvalidCategories'));
+    }
+    const capabilities = report?.currentUserPermissions?.capabilities;
+    const editable = Array.isArray(capabilities) && capabilities.includes('updateResource');
+    const may = (category, capability) => editable && Boolean(category?.capabilities.includes(capability));
+    const known = new Map(categories.map(category => [category.id, category]));
+    const attached = paths.map(path => {
+      const own = path.at(-1);
+      return { id: own['@id'], label: categoryLabel(path), removable: may(known.get(own['@id']), 'detachCategory') };
+    }).sort((a, b) => a.label.localeCompare(b.label, language, { numeric: true }));
+    const blocked = new Set();
+    for (const { id: category } of attached) {
+      blocked.add(category);
+      for (const ancestorId of known.get(category)?.ancestorIds ?? []) blocked.add(ancestorId);
+    }
+    return {
+      attached,
+      available: categories.filter(category => may(category, 'attachCategory') && !blocked.has(category.id))
+        .map(({ id: category, label }) => ({ id: category, label })),
+      editable,
+    };
+  };
+  // The designer shows what a rejection says, so it speaks of categories rather than of a save.
+  const explained = async work => {
+    try { return await work(); } catch (error) {
+      if (!(error instanceof BackendError)) throw error;
+      throw new Error(error.status === 403 ? t('Error.ForbiddenCategory') : openingMessage(error), { cause: error });
+    }
+  };
+  const change = command => (_id, category) => explained(async () => {
+    await request(`${base}/command/${command}-categories`, {
+      method: 'POST', body: { artifactId: stored(), categoryIds: [category] },
+    });
+    // The reply describes the artifact as it was before the change.
+    return read();
+  });
+  return {
+    load: (_id, { signal } = {}) => explained(() => read(signal)),
+    add: change('attach'),
+    remove: change('detach'),
+  };
+}
+
 /**
  * Host callbacks for `<cedar-embeddable-value-constraint-designer>`: reference search, reading and
  * opening a referenced revision, expansion, and version diff.

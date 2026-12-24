@@ -34,17 +34,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Use Node 24.22.1
+      - name: Use Node 24.24.0
         uses: actions/setup-node@v6
         with:
-          node-version: 24.22.1
+          node-version: 24.24.0
           cache: npm
 
-      - name: Use Java 17 for payload conformance
+      - name: Use Java 21 for payload conformance
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
           cache: maven
           # The oracle POM arrives with the model npm package, after Java setup.
           cache-dependency-path: package-lock.json
@@ -125,7 +125,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
-          node-version: 24.22.1
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: |
             package-lock.json
@@ -133,7 +133,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
       - name: Restore Maven repository cache for Java oracle
         uses: actions/cache@v6
         with:
@@ -171,9 +171,9 @@ jobs:
   performance:
     name: Designer and equivalent CEF performance
     needs: package
-    uses: metadatacenter/cedar-development/.github/workflows/frontend-performance-paired.yml@35e86ce311b4e4f425905e3db809842995f2bb7f
+    uses: metadatacenter/cedar-development/.github/workflows/frontend-performance-paired.yml@e4e1aff83d10f2b5c8672e6bf0edb3689439892a
     with:
       component: designer
       baseline-ref: ${{ needs.package.outputs.performance-baseline }}
       candidate-artifact: designer-performance-app
-      harness-ref: 35e86ce311b4e4f425905e3db809842995f2bb7f
+      harness-ref: e4e1aff83d10f2b5c8672e6bf0edb3689439892a
