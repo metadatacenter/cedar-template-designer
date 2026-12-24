@@ -40,11 +40,11 @@ jobs:
           node-version: 24.22.1
           cache: npm
 
-      - name: Use Java 17 for payload conformance
+      - name: Use Java 21 for payload conformance
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
           cache: maven
           # The oracle POM arrives with the model npm package, after Java setup.
           cache-dependency-path: package-lock.json
@@ -133,7 +133,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
       - name: Restore Maven repository cache for Java oracle
         uses: actions/cache@v6
         with:
