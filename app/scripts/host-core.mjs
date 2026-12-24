@@ -299,7 +299,14 @@ function categoriesIn(root, language) {
       throw new Error(t('Error.InvalidCategories'));
     }
     seen.add(node['@id']);
-    if (path.length > 1) found.push({ id: node['@id'], label: categoryLabel(path), capabilities });
+    if (path.length > 1) {
+      found.push({
+        id: node['@id'],
+        label: categoryLabel(path),
+        capabilities,
+        ancestorIds: path.slice(1, -1).map(c => c['@id']),
+      });
+    }
     const children = node.children.every(isCategory)
       ? [...node.children].sort((a, b) => order.compare(a['schema:name'], b['schema:name'])) : node.children;
     for (const child of children) visit([...path, child]);
@@ -334,10 +341,14 @@ export function categorySource(request, base, { collection, stored, language }) 
       const own = path.at(-1);
       return { id: own['@id'], label: categoryLabel(path), removable: may(known.get(own['@id']), 'detachCategory') };
     }).sort((a, b) => a.label.localeCompare(b.label, language, { numeric: true }));
-    const has = new Set(attached.map(({ id: category }) => category));
+    const blocked = new Set();
+    for (const { id: category } of attached) {
+      blocked.add(category);
+      for (const ancestorId of known.get(category)?.ancestorIds ?? []) blocked.add(ancestorId);
+    }
     return {
       attached,
-      available: categories.filter(category => may(category, 'attachCategory') && !has.has(category.id))
+      available: categories.filter(category => may(category, 'attachCategory') && !blocked.has(category.id))
         .map(({ id: category, label }) => ({ id: category, label })),
       editable,
     };

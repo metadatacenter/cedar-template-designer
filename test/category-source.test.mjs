@@ -105,3 +105,30 @@ test('an incomplete answer is refused rather than shown as no categories', async
   const request = async (url, options) => url.endsWith('/report') ? { data: { categories: [[]] } } : broken.request(url, options);
   await assert.rejects(source({ request }).load(ARTIFACT), { message: t('Error.InvalidCategories') });
 });
+
+
+test('excludes ancestors of attached categories from available while keeping descendants selectable', async () => {
+  const nested = category('CEDAR', ['readCategory'], [
+    category('Studies', USE, [category('Trial 10', USE), category('Trial 2', USE)]),
+  ]);
+  const backend = server({ has: ['Trial 10'], root: nested });
+  const withLeaf = await source(backend).load(ARTIFACT);
+  assert.deepEqual(
+    withLeaf.available.map(({ label }) => label),
+    ['Studies / Trial 2'],
+    'Studies is an ancestor of attached Studies / Trial 10 and must not be offered',
+  );
+
+  // When Studies itself is attached, its descendants stay offered so attaching one can replace it.
+  const parentCalls = [];
+  const parentRequest = async (url) => {
+    parentCalls.push(url);
+    if (url === `${base}/categories/tree`) return { data: nested };
+    return { data: { currentUserPermissions: { capabilities: ['updateResource'] }, categories: [path('CEDAR', 'Studies')] } };
+  };
+  const withParent = await source({ request: parentRequest }).load(ARTIFACT);
+  assert.deepEqual(
+    withParent.available.map(({ label }) => label),
+    ['Studies / Trial 2', 'Studies / Trial 10'],
+  );
+});
