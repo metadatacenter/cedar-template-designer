@@ -99,8 +99,6 @@
     "MissingValueConstraintDesigner": "Ez a csomag nem tartalmazza az értékmegkötés-tervezőt. Telepítsen egy aktuális CEVCD-csomagot, és töltse újra az oldalt.",
     "OutdatedBundle": "A helyi CED-csomag elavult. Építse újra a CED-et, és indítsa újra a Designert.",
     "InvalidChildren": "Az adattár hiányos gyermeklistát adott vissza. Próbálja újra.",
-    "ForbiddenCategory": "Nincs jogosultsága ennek a kategóriának a módosításához ezen az artefaktumon.",
-    "InvalidCategories": "A kiszolgáló hiányos kategórialistát adott vissza. Próbálja újra.",
     "InvalidValueConstraints": "Az adattár hiányos értékmegkötés-listát adott vissza. Próbálja újra.",
     "ValueConstraintVersionMismatch": "Az adattár nem az értékmegkötés kért közzétett verzióját adta vissza.",
     "InvalidImpact": "A kiszolgáló nem adott érvényes frissítési értékelést. A módosításai megmaradtak.",
