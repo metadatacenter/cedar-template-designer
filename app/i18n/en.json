@@ -99,8 +99,6 @@
     "MissingValueConstraintDesigner": "This Value Constraint Designer bundle does not include the value-constraint designer. Stage a current CEVCD bundle and reload.",
     "OutdatedBundle": "The local CED bundle is out of date. Rebuild CED and restart Designer.",
     "InvalidChildren": "The repository returned an incomplete child list. Please retry.",
-    "ForbiddenCategory": "You do not have permission to change this category on this artifact.",
-    "InvalidCategories": "The server did not provide a complete list of categories. Please retry.",
     "InvalidValueConstraints": "The repository returned an incomplete value-constraint list. Please retry.",
     "ValueConstraintVersionMismatch": "The repository did not return the requested published version of this value constraint.",
     "InvalidImpact": "The server did not provide a valid update assessment. Your changes have been kept.",
