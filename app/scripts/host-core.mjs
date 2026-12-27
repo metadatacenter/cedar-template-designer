@@ -3,7 +3,7 @@ import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, sameR
 export { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity };
 import { t } from './i18n.mjs';
 import { DesignerCoordinator, featureDisabledRefusal, ownerOnlyRefusal } from './host-state.mjs';
-export { DesignerCoordinator };
+export { DesignerCoordinator, ownerOnlyRefusal };
 
 /** Angular registers each embeddable designer asynchronously after its script has loaded. Bound that wait. */
 export function waitForDesigner(registry, timeoutMs = 30000, elementName = 'cedar-embeddable-designer') {
@@ -52,6 +52,20 @@ export function canEdit(report, artifact) {
   const capabilities = report?.currentUserPermissions?.capabilities;
   return Array.isArray(capabilities) && capabilities.includes('updateResource') &&
     artifact['bibo:status'] !== 'bibo:published';
+}
+export function canCreateDraft(report, artifact) {
+  const permissions = report?.currentUserPermissions;
+  const actions = Array.isArray(permissions?.availableActions) ? permissions.availableActions : [];
+  const capabilities = Array.isArray(permissions?.capabilities) ? permissions.capabilities : [];
+  return (actions.includes('createDraft') || capabilities.includes('createDraft')) &&
+    artifact?.['bibo:status'] === 'bibo:published';
+}
+export function parentFolderId(report, artifactId) {
+  const path = report?.pathInfo;
+  if (!Array.isArray(path)) return null;
+  const folders = path.filter(entry =>
+    typeof entry?.['@id'] === 'string' && !TextPolicy.isBlank(entry['@id']) && entry['@id'] !== artifactId);
+  return folders.at(-1)?.['@id'] ?? null;
 }
 export function canCreate(folder) {
   const capabilities = folder?.currentUserPermissions?.capabilities;

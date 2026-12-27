@@ -5,7 +5,7 @@ document.getElementById('back-icon').innerHTML = iconSvg('back');
 document.getElementById('version-icon').innerHTML = iconSvg('new-record');
 const version = encodeURIComponent(window.cedarCacheControl || 'local');
 // The production host is bundled; these imports share one translation/state instance.
-import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, routeFor, nextDraftVersion, workspaceReturn, canEdit, canCreate, createBackend, openingMessage, saveMessage, childSource, valueConstraintSource, valueConstraintDesignerConfig, saveArtifact, DesignerCoordinator, waitForDesigner } from './host-core.mjs';
+import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, routeFor, nextDraftVersion, workspaceReturn, canEdit, canCreateDraft, parentFolderId, canCreate, createBackend, BackendError, ownerOnlyRefusal, openingMessage, saveMessage, childSource, valueConstraintSource, valueConstraintDesignerConfig, saveArtifact, DesignerCoordinator, waitForDesigner } from './host-core.mjs';
 import { DesignerPreferenceStore, preferenceScope } from './host-preferences.mjs';
 import { reusableSource, ReusableJournal } from './reusable-artifacts.mjs';
 import { t, counted, detectLanguage, setLanguage, localizeDocument } from './i18n.mjs';
@@ -16,9 +16,11 @@ const ui = Object.fromEntries(['back', 'save', 'create-version', 'save-help', 't
 let validateArtifact;
 const validatePayload = artifact => validateArtifact(artifact);
 const state = new DesignerCoordinator(validatePayload);
-let designer, leaving = false, discarded = false, returnUrl, route, saved = false, folderId, request, config, auth;
+let designer, leaving = false, discarded = false, returnUrl, requestedReturnTo, route, saved = false, folderId, request, config, auth;
 // The stored artifact is one the designer cannot read, so reloading it cannot help.
 let unreadable = false, openingAccessRefused = false, forwardedFindings;
+// Whether the current user may start a new draft version directly from a published value constraint.
+let canCreateNewVersion = false;
 // Why a clean opening cannot be edited: 'published', 'access' to the artifact or 'folder' access to
 // create in. It decides what the page says, and whether an access check could change anything.
 let readOnlyReason = null;
@@ -28,6 +30,10 @@ let creationCheckSignedOut = false;
 function message(text, error = false) { ui.message.textContent = text; ui.message.dataset.tone = error ? 'error' : 'info'; }
 /** Say why a clean opening is read only. Call after update(). */
 function showReadOnlyNotice() {
+  if (readOnlyReason === 'published' && route?.kind === 'value-constraint') {
+    message(t(canCreateNewVersion ? 'Message.ReadOnlyPublishedCanVersion' : 'Message.ReadOnlyPublishedValueConstraint'));
+    return;
+  }
   message(t(READ_ONLY_MESSAGES[readOnlyReason]));
 }
 function dirty(validation) { return !leaving && state.dirty(designer, validation); }
@@ -66,7 +72,7 @@ function update() {
   }
   ui.save.disabled = !report.canSave;
   if (ui['create-version']) {
-    ui['create-version'].hidden = !(route?.kind === 'value-constraint' && readOnlyReason === 'published' && state.ready && !state.loadFailed);
+    ui['create-version'].hidden = !(canCreateNewVersion && state.ready && !state.loadFailed);
     ui['create-version'].disabled = state.saving || state.checking;
   }
   ui.reload.hidden = !(state.loadFailed || state.reloadRequired) || state.uncertainCreation || unreadable || canRecheckOpeningAccess();
@@ -269,7 +275,7 @@ function confirmVersion(impact) {
   });
 }
 ui['create-version']?.addEventListener('click', async () => {
-  if (!route?.id || route.kind !== 'value-constraint' || state.saving || state.checking) return;
+  if (!route?.id || route.kind !== 'value-constraint' || !canCreateNewVersion || state.saving || state.checking) return;
   ui['create-version'].disabled = true;
   message(t('Message.CreatingNewVersion'));
   try {
@@ -287,11 +293,18 @@ ui['create-version']?.addEventListener('click', async () => {
     const newId = data?.['@id'];
     if (typeof newId !== 'string' || TextPolicy.isBlank(newId)) throw new Error(t('Error.InvalidArtifact'));
     const nextUrl = new URL(`/value-constraints/edit/${encodeURIComponent(resourcePathId(newId))}`, location.origin);
-    if (folderId) nextUrl.searchParams.set('folderId', folderId);
+    if (folderId) nextUrl.searchParams.set('folderId', resourceSelector(folderId));
+    if (requestedReturnTo) nextUrl.searchParams.set('returnTo', requestedReturnTo);
     leaving = true;
     location.assign(nextUrl.href);
   } catch (error) {
-    message(saveMessage(error), true);
+    if (ownerOnlyRefusal(error)) {
+      message(t('Error.CreateVersionOnlyByOwner'), true);
+    } else if (error instanceof BackendError && error.serverMessage) {
+      message(t('Error.RequestFailed', { status: error.status, detail: error.serverMessage }), true);
+    } else {
+      message(error?.message ?? String(error), true);
+    }
     update();
   }
 });
@@ -385,11 +398,14 @@ try {
   // window shortens the heading with an ellipsis, so its title holds the whole of it.
   const titleKind = route.kind === 'value-constraint' ? 'valueConstraint' : route.kind;
   ui.title.textContent = ui.title.title = t(`Header.Title.${titleKind}`);
+  document.title = t(`Page.Titles.${titleKind}`);
   config = await readJson(fetch(`config/host.json?v=${version}`), 'Error.ConfigurationLoad');
   useDeploymentApi(config.resourceRestAPI);
   const params = new URLSearchParams(location.search);
-  folderId = params.get('folderId');
-  returnUrl = workspaceReturn(config.workspaceFrontend, params.get('returnTo'), folderId);
+  const explicitFolderId = params.get('folderId');
+  folderId = explicitFolderId;
+  requestedReturnTo = params.get('returnTo');
+  returnUrl = workspaceReturn(config.workspaceFrontend, requestedReturnTo, folderId);
   auth = new window.KeycloakUserHandler();
   const authenticated = await new Promise((resolve, reject) => auth.initUserHandler(resolve, cause => reject(new Error(t('Error.SignIn'), { cause }))));
   if (!authenticated) { auth.doLogin(); } else {
@@ -496,6 +512,9 @@ try {
         throw new Error(t('Error.Unreadable', { detail: error.message }));
       }
       state.loaded({ artifact: loaded.data, projection, superseded, etag: loaded.etag, writable: canEdit(report.data, loaded.data) });
+      canCreateNewVersion = route.kind === 'value-constraint' && canCreateDraft(report.data, loaded.data);
+      const artifactParent = parentFolderId(report.data, loaded.data['@id']);
+      if (artifactParent && !explicitFolderId) folderId = artifactParent;
       readOnlyReason = state.writable ? null : loaded.data['bibo:status'] === 'bibo:published' ? 'published' : 'access';
       if (state.writable && !loaded.etag) { state.reloadRequired = true; message(t('Error.NoValidator'), true); }
     } else {

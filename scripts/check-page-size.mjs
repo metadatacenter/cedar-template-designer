@@ -54,7 +54,10 @@ export async function pageSize(root) {
   // (measured shared total 4,237,164 raw / 1,039,505 gzip); raise shared limits while preserving headroom.
   // 2026-12-27: the term picker's separate Select buttons, exclusion search and discard question add
   // 29,957 raw / 7,148 gzip (measured shared total 4,413,578 raw / 1,077,746 gzip); raise the raw total only.
-  const limits = shared ? { initial: [4200000, 1050000], total: [4450000, 1150000] }
+  // 2026-12-27: value-constraint UI review fixes (composed picker/preview attribution, vocabulary hint,
+  // reference live search, release-history provenance, inline confirmations) grow the shared editors
+  // bundle to 4,456,602 raw / 1,089,260 gzip; raise the raw total ceiling to 4,500,000 while keeping gzip fixed.
+  const limits = shared ? { initial: [4200000, 1050000], total: [4500000, 1150000] }
     : { initial: [5200000, 1300000], total: [5350000, 1400000] };
   for (const phase of ['initial', 'total']) {
     const [bytes, gzip] = limits[phase];

@@ -1,6 +1,12 @@
 {
   "Page": {
     "Title": "CEDAR Template Designer",
+    "Titles": {
+      "template": "CEDAR Template Designer",
+      "element": "CEDAR Element Designer",
+      "field": "CEDAR Field Designer",
+      "valueConstraint": "CEDAR Value Constraint Designer"
+    },
     "Loading": "Loading designer…"
   },
   "Header": {
@@ -36,6 +42,8 @@
     "ChangesDiscarded": "Not saved. Your changes were discarded.",
     "ReadOnly": "You do not have permission to edit this artifact. Ask its owner for edit access, then use Recheck access.",
     "ReadOnlyPublished": "This artifact is published, so it is read only. Create a draft in Workspace if you'd like to edit a new version of it.",
+    "ReadOnlyPublishedCanVersion": "This value constraint is published, so it is read only. Use Create new version to start a new draft.",
+    "ReadOnlyPublishedValueConstraint": "This value constraint is published, so it is read only.",
     "ReadOnlyFolder": "You do not have permission to create an artifact in this folder. Ask its owner for access, then use Recheck access.",
     "ConfirmDiscard": "Discard your unsaved changes and return to Workspace?",
     "ConfirmReload": "Discard your unsaved changes and reload the latest artifact?",
@@ -79,6 +87,7 @@
     "SessionExpired": "Your session has expired. Sign in again before saving.",
     "Forbidden": "You do not have permission to save this artifact.",
     "VersioningOnlyByOwner": "Only the template's owner can create a new version. Your edits have been kept.",
+    "CreateVersionOnlyByOwner": "Only the owner of this value constraint can create a new version.",
     "RequestFailed": "Request failed ({{status}}). {{detail}}",
     "EditsKept": "Your edits have been kept.",
     "InvalidSearchCursor": "Invalid repository search cursor.",
