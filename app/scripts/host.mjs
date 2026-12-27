@@ -282,8 +282,9 @@ async function checkRecovery() {
     message(t(creationCheckSignedOut ? 'Error.SessionExpired' : access ? 'Error.AccessUnavailable' : 'Error.RecoveryUnavailable'), true);
   } finally { state.finishCheck(check); update(); }
 }
-ui['check-save'].addEventListener('click', checkRecovery);
-ui['recheck-access'].addEventListener('click', checkRecovery);
+// The check disables or hides the button that asked for it, so the keyboard goes on to what can be done next.
+for (const id of ['check-save', 'recheck-access'])
+  ui[id].addEventListener('click', async () => { await checkRecovery(); restoreFocus(ui.save); });
 // Stops waiting for the sign-in window that is open now.
 let endSignInWait = null;
 /**
@@ -302,15 +303,18 @@ async function signInAgain() {
   }
   endSignInWait?.();
   const finished = new BroadcastChannel('cedar-designer-sign-in');
-  endSignInWait = () => { finished.close(); endSignInWait = null; };
-  finished.addEventListener('message', async () => {
-    endSignInWait?.();
+  // Someone who closes the window has either signed in or given up, and the session tells which.
+  const watch = setInterval(() => { if (target.closed) { clearInterval(watch); takeUpSession(); } }, 500);
+  endSignInWait = () => { clearInterval(watch); finished.close(); endSignInWait = null; };
+  finished.addEventListener('message', () => { endSignInWait?.(); takeUpSession(); });
+  async function takeUpSession() {
     const session = await auth.restoreSession();
     if (session.status === 'other-account') { message(t('SignIn.OtherAccount', { user: session.user, other: session.other }), true); return; }
     if (session.status !== 'restored') { message(t('SignIn.NotFinished'), true); return; }
+    endSignInWait?.();
     await checkRecovery();
     restoreFocus(ui.save);
-  });
+  }
   message(t('SignIn.Waiting'));
   target.focus();
   try { await auth.signInWith(target); } catch {

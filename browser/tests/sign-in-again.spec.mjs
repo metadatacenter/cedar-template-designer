@@ -52,6 +52,7 @@ test('a refused create can be checked again after signing in elsewhere', async (
   state.allowed = true;await sessionReturns(page);
   await page.locator('#recheck-access').click();
   await expect(page.locator('#message')).toHaveText(text('en', 'Message.AccessRestoredNew'));
+  await expect(page.locator('#save')).toBeFocused();
   await page.locator('#save').click();
   await expect(page.locator('#state')).toHaveText('Saved');
   expect(state.writes).toHaveLength(1);
@@ -65,6 +66,23 @@ test('the page says what it waits for while the sign-in window is open', async (
   await expect(page.locator('#message')).toHaveText(text('en', 'SignIn.Waiting'));
   await expect(page.locator('#save')).toBeDisabled();
   expect(await name(page)).toBe('Unsaved work');
+});
+
+test('closing the window without signing in says so, and a later try still works', async ({page}) => {
+  const state = await refusedForSession(page, 'edit', {holdSignInWindow: true});
+  await page.evaluate(() => { window.testSession = {status: 'signed-out'}; });
+  const first = page.waitForEvent('popup');
+  await page.locator('#sign-in-again').click();
+  await (await first).close();
+  await expect(page.locator('#message')).toHaveText(text('en', 'SignIn.NotFinished'));
+  await expect(page.locator('#save')).toBeDisabled();
+  await sessionReturns(page);
+  await page.evaluate(() => { window.testSession = {status: 'restored'}; });
+  const second = page.waitForEvent('popup');
+  await page.locator('#sign-in-again').click();
+  await (await second).close();
+  await expect(page.locator('#message')).toHaveText(text('en', 'Message.AccessRestored'));
+  expect(await name(page)).toBe('Unsaved work');expect(state.writes).toHaveLength(0);
 });
 
 for (const [session, key] of [
