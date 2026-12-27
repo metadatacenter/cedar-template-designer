@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, readFile, writeFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, dirname} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {stageHost} from '../scripts/stage-host.mjs';
 
 test('bundles transitive code/maps and ordered styles, and refreshes cache identity when only an input changes', async t => {
@@ -22,7 +23,17 @@ test('bundles transitive code/maps and ordered styles, and refreshes cache ident
   const read = path => readFile(join(root, 'app', path), 'utf8');
   const first = JSON.parse(await read('host/manifest.json'));
   const script = await read('host/host.mjs'), css = await read('host/host.css');
-  assert.match(await read('host/keycloak/keycloak.js'), /class Keycloak|export default/);
+  const adapter = await read('host/keycloak/keycloak.js');
+  assert.match(adapter, /class Keycloak|export default/);
+  assert.match(adapter, /Copyright 2016 Red Hat/);
+  const original = new URL('../node_modules/keycloak-js/', import.meta.url);
+  assert.equal(await read('host/keycloak/LICENSE.txt'), await readFile(new URL('LICENSE.txt', original), 'utf8'));
+  for (const name of ['keycloak.js', 'deprecations.js', 'keycloak-dpop.js']) {
+    const source = new URL('lib/' + name, original);
+    const staged = pathToFileURL(join(root, 'app/host/keycloak', name));
+    assert.ok((await readFile(staged)).length < (await readFile(source)).length);
+    assert.deepEqual(Object.keys(await import(staged)), Object.keys(await import(source)));
+  }
   assert.match(script, /Original/);
   assert.doesNotMatch(script, /\bimport\s/);
   assert.doesNotMatch(css, /@import/);

@@ -1,4 +1,4 @@
-import {build} from 'esbuild';
+import {build, transform} from 'esbuild';
 import {createHash} from 'node:crypto';
 import {copyFile, mkdir, readFile, writeFile, realpath} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
@@ -48,7 +48,13 @@ export async function stageHost(root) {
   const keycloakOutput = resolve(output, 'keycloak');
   await mkdir(keycloakOutput, {recursive: true});
   for (const name of ['keycloak.js', 'deprecations.js', 'keycloak-dpop.js']) {
-    await copyFile(resolve(keycloakPackage, 'lib', name), resolve(keycloakOutput, name));
+    // Keep module paths, exports, identifiers and legal notices intact. The adapter's
+    // plain copyright header needs an explicit legal-comment marker for esbuild.
+    const source = await readFile(resolve(keycloakPackage, 'lib', name), 'utf8');
+    const {code} = await transform(source.replace(/\/\*(?=\s*\*\s*Copyright\b)/g, '/*!'), {
+      sourcefile: name, format: 'esm', minifyWhitespace: true, legalComments: 'inline',
+    });
+    await writeFile(resolve(keycloakOutput, name), code);
   }
   await copyFile(resolve(keycloakPackage, 'LICENSE.txt'), resolve(keycloakOutput, 'LICENSE.txt'));
   await writeHostAssetVersion(root);
