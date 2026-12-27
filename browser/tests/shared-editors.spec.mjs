@@ -55,6 +55,22 @@ test('one runtime renders real summaries, preview and editing without recovery c
   expect(await page.evaluate(() => window.__bodyShifts.filter(value => value > 0.1))).toEqual([]);
 });
 
+// The preview shows an element inside a template of its own making, which the author has never heard of.
+for (const kind of ['template', 'element']) {
+  test(`the preview states a version for a template and none for an element: ${kind}`, async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await host(page, kind, 'create', true, { shared: true });
+    const designer = page.locator('#editor > cedar-embeddable-designer');
+    await designer.getByPlaceholder(kind === 'template' ? 'Template name' : 'Enter element name').fill('Tide log');
+    await designer.getByRole('button', { name: /Preview/ }).first().click();
+    const preview = designer.locator('app-cee-preview cedar-embeddable-editor');
+    await expect(preview.locator('.template-label')).toHaveText('Tide log');
+    await expect(preview.locator('.template-provenance span')).toHaveText(kind === 'template' ? ['Template version 0.0.1', 'Draft'] : []);
+    expect(errors).toEqual([]);
+  });
+}
+
 test('RDF export loads its processors on demand and reuses them for the next format', async ({ page }) => {
   const requests = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
