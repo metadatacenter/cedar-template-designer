@@ -68,7 +68,13 @@ function storedDefinition(submitted, draft) {
   const annotations = result._annotations;
   if (annotations && typeof annotations === 'object' && !Array.isArray(annotations)) {
     delete annotations['https://datacite.com/doi'];
-    if (!Object.keys(annotations).length) delete result._annotations;
+    if (!Object.keys(annotations).length) {
+      delete result._annotations;
+      if (result['@context'] && typeof result['@context'] === 'object' && !Array.isArray(result['@context']) &&
+          result['@context']._annotations === '@nest') {
+        delete result['@context']._annotations;
+      }
+    }
   }
   return result;
 }
