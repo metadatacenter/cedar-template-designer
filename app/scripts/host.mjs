@@ -16,7 +16,7 @@ const ui = Object.fromEntries(['back', 'save', 'create-version', 'save-help', 't
 let validateArtifact;
 const validatePayload = artifact => validateArtifact(artifact);
 const state = new DesignerCoordinator(validatePayload);
-let designer, titleKind = 'template', leaving = false, discarded = false, returnUrl, requestedReturnTo, route, saved = false, folderId, request, config, auth;
+let designer, titleKind = 'template', baseTitle, leaving = false, discarded = false, returnUrl, requestedReturnTo, route, saved = false, folderId, request, config, auth;
 // The stored artifact is one the designer cannot read, so reloading it cannot help.
 let unreadable = false, openingAccessRefused = false, forwardedFindings;
 // Whether the current user may start a new draft version directly from a published value constraint.
@@ -25,8 +25,8 @@ let canCreateNewVersion = false;
 // create in. It decides what the page says, and whether an access check could change anything.
 let readOnlyReason = null;
 const READ_ONLY_MESSAGES = {published: 'Message.ReadOnlyPublished', access: 'Message.ReadOnly', folder: 'Message.ReadOnlyFolder'};
-// The read that settles a lost create or new version was refused for the session.
-let creationCheckSignedOut = false;
+// The recovery read that settles an unconfirmed save was refused for the session.
+let checkSignedOut = false;
 // The save shortcut said why nothing was saved, which stops being true once Save is allowed.
 let refusedShortcut = false;
 function message(text, error = false) { refusedShortcut = false; ui.message.textContent = text; ui.message.dataset.tone = error ? 'error' : 'info'; }
@@ -95,6 +95,7 @@ function update() {
     forwardedFindings = findingsKey;
     designer.validationFindings = report.server.map(({location, message, severity}) => ({location: location || '', message, severity}));
   }
+  ui.back.disabled = !returnUrl || state.saving;
   ui.save.disabled = !report.canSave;
   if (refusedShortcut && report.canSave) message('');
   if (ui['create-version']) {
@@ -109,7 +110,12 @@ function update() {
   ui['check-save'].disabled = state.saving || state.checking;
   ui['recheck-access'].hidden = !(state.canRecheckAccess || canRecheckOpeningAccess());
   ui['sign-in-again'].hidden = !(openingAccessRefused || canRecheckOpeningAccess() || state.canRecheckAccess ||
-    (state.reloadRequired && !route?.id && !state.uncertainCreation) || (creationCheckSignedOut && state.uncertainCreation));
+    (state.reloadRequired && !route?.id && !state.uncertainCreation) || (checkSignedOut && (state.uncertainCreation || state.canCheckSave)));
+  if (baseTitle) {
+    const rawName = designer?.currentArtifact?.['schema:name'];
+    const artifactName = typeof rawName === 'string' ? rawName.trim() : '';
+    document.title = artifactName ? `${artifactName} – ${baseTitle}` : baseTitle;
+  }
   ui['sign-in-again'].disabled = state.saving || state.checking;
   ui['recheck-access'].disabled = state.saving || state.checking;
   ui['server-issues'].hidden = !report.server.length;
@@ -256,7 +262,7 @@ async function checkRecovery() {
   const creation = state.creation;
   const check = state.beginCheck();
   if (!check) return;
-  creationCheckSignedOut = false;
+  checkSignedOut = false;
   update(); message(t(access ? 'Message.CheckingAccess' : 'Message.CheckingSave'));
   try {
     if (creation) { await settleCreation(check, creation); return; }
@@ -278,8 +284,8 @@ async function checkRecovery() {
       result === 'readonly' ? 'Error.RecoveryReadOnly' : 'Error.RecoveryUnresolved'), !recovered);
   } catch (error) {
     if (!check.current()) return;
-    creationCheckSignedOut = Boolean(creation) && error?.status === 401;
-    message(t(creationCheckSignedOut ? 'Error.SessionExpired' : access ? 'Error.AccessUnavailable' : 'Error.RecoveryUnavailable'), true);
+    checkSignedOut = error?.status === 401;
+    message(t(checkSignedOut ? 'Error.SessionExpired' : access ? 'Error.AccessUnavailable' : 'Error.RecoveryUnavailable'), true);
   } finally { state.finishCheck(check); update(); }
 }
 // The check disables or hides the button that asked for it, so the keyboard goes on to what can be done next.
@@ -383,6 +389,7 @@ async function save(held = focused()) {
   try {
     attempt = state.beginSave(designer);
     if (!attempt) return;
+    checkSignedOut = false;
     update(); message(t('State.Saving'));
     const result = await saveArtifact({ request, base: config.resourceRestAPI, route,
       artifact: attempt.artifact, etag: state.etag, folderId, confirmVersion,
@@ -489,7 +496,8 @@ try {
   // window shortens the heading with an ellipsis, so its title holds the whole of it.
   titleKind = route.kind === 'value-constraint' ? 'valueConstraint' : route.kind;
   ui.title.textContent = ui.title.title = t(`Header.Title.${titleKind}`);
-  document.title = t(`Page.Titles.${titleKind}`);
+  baseTitle = t(`Page.Titles.${titleKind}`);
+  document.title = baseTitle;
   config = await readJson(fetch(`config/host.json?v=${version}`), 'Error.ConfigurationLoad');
   useDeploymentApi(config.resourceRestAPI);
   const params = new URLSearchParams(location.search);
@@ -605,7 +613,10 @@ try {
       state.loaded({ artifact: loaded.data, projection, superseded, etag: loaded.etag, writable: canEdit(report.data, loaded.data) });
       canCreateNewVersion = route.kind === 'value-constraint' && canCreateDraft(report.data, loaded.data);
       const artifactParent = parentFolderId(report.data, loaded.data['@id']);
-      if (artifactParent && !explicitFolderId) folderId = artifactParent;
+      if (artifactParent && !explicitFolderId) {
+        folderId = artifactParent;
+        if (!requestedReturnTo) returnUrl = workspaceReturn(config.workspaceFrontend, requestedReturnTo, folderId);
+      }
       readOnlyReason = state.writable ? null : loaded.data['bibo:status'] === 'bibo:published' ? 'published' : 'access';
       if (state.writable && !loaded.etag) { state.reloadRequired = true; message(t('Error.NoValidator'), true); }
     } else {
