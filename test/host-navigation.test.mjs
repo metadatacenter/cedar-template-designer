@@ -607,7 +607,7 @@ test('a new version whose answer is lost sends nothing more until Check whether 
   h.designer.currentArtifact = { ...h.repository.get('template-id').data, 'schema:name': 'Study, revised' };
   h.faults.push({ refused: new core.BackendError(500) });
   await saveNewVersion(h);
-  assert.match(h.node('message').textContent, /^Your last save got no reply, so the Designer cannot tell whether it was stored/);
+  assert.match(h.node('message').textContent, /^The server answered your last save with an error \(500\), so the Designer cannot tell whether it was stored/);
   assert.deepEqual(shown(h), ['check-save']);
   const before = h.requests.length;
   await h.save();

@@ -16,7 +16,7 @@ const ui = Object.fromEntries(['back', 'save', 'create-version', 'save-help', 't
 let validateArtifact;
 const validatePayload = artifact => validateArtifact(artifact);
 const state = new DesignerCoordinator(validatePayload);
-let designer, leaving = false, discarded = false, returnUrl, requestedReturnTo, route, saved = false, folderId, request, config, auth;
+let designer, titleKind = 'template', leaving = false, discarded = false, returnUrl, requestedReturnTo, route, saved = false, folderId, request, config, auth;
 // The stored artifact is one the designer cannot read, so reloading it cannot help.
 let unreadable = false, openingAccessRefused = false, forwardedFindings;
 // Whether the current user may start a new draft version directly from a published value constraint.
@@ -27,7 +27,32 @@ let readOnlyReason = null;
 const READ_ONLY_MESSAGES = {published: 'Message.ReadOnlyPublished', access: 'Message.ReadOnly', folder: 'Message.ReadOnlyFolder'};
 // The read that settles a lost create or new version was refused for the session.
 let creationCheckSignedOut = false;
-function message(text, error = false) { ui.message.textContent = text; ui.message.dataset.tone = error ? 'error' : 'info'; }
+// The save shortcut said why nothing was saved, which stops being true once Save is allowed.
+let refusedShortcut = false;
+function message(text, error = false) { refusedShortcut = false; ui.message.textContent = text; ui.message.dataset.tone = error ? 'error' : 'info'; }
+/** The element with the keyboard, followed into the designer's own tree. */
+function focused() {
+  let element = document.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  return element === document.body ? null : element;
+}
+/** Whether a control has the keyboard and can use it. Firefox leaves the keyboard on a button that was hidden or disabled. */
+function keyboardPlaced() {
+  const element = focused();
+  return Boolean(element && !element.disabled && element.getClientRects().length);
+}
+/**
+ * Return the keyboard to where it was before a save made the designer inert and disabled Save. When that
+ * place is gone, Save takes it, or the first action that can lift a refusal.
+ */
+function restoreFocus(held) {
+  if (!held || keyboardPlaced()) return;
+  for (const element of [held, ui.save, ui['check-save'], ui['recheck-access'], ui['sign-in-again']]) {
+    if (!element.isConnected || element.disabled || element.hidden) continue;
+    element.focus({ preventScroll: true });
+    if (keyboardPlaced()) return;
+  }
+}
 /** Say why a clean opening is read only. Call after update(). */
 function showReadOnlyNotice() {
   if (readOnlyReason === 'published' && route?.kind === 'value-constraint') {
@@ -71,6 +96,7 @@ function update() {
     designer.validationFindings = report.server.map(({location, message, severity}) => ({location: location || '', message, severity}));
   }
   ui.save.disabled = !report.canSave;
+  if (refusedShortcut && report.canSave) message('');
   if (ui['create-version']) {
     ui['create-version'].hidden = !(canCreateNewVersion && state.ready && !state.loadFailed);
     ui['create-version'].disabled = state.saving || state.checking;
@@ -133,6 +159,7 @@ function leave() {
   leaving = true;
   location.assign(returnUrl);
 }
+function folderUrl() { return `${config.resourceRestAPI}/folders/${encodeURIComponent(resourcePathId(folderId))}`; }
 function artifactUrl() { return `${config.resourceRestAPI}/${route.collection}/${encodeURIComponent(resourcePathId(route.id))}`; }
 /**
  * Open what a save stored in place of the document it submitted, as reopening the page would. A save
@@ -233,6 +260,14 @@ async function checkRecovery() {
   update(); message(t(access ? 'Message.CheckingAccess' : 'Message.CheckingSave'));
   try {
     if (creation) { await settleCreation(check, creation); return; }
+    if (!route.id) {
+      const {data: folder} = await request(folderUrl());
+      const result = state.creationChecked(check, canCreate(folder));
+      if (result === 'obsolete') return;
+      const refused = result === 'readonly';
+      message(t(refused ? 'Message.ReadOnlyFolder' : 'Message.AccessRestoredNew'), refused);
+      return;
+    }
     const url = artifactUrl();
     const [latest, report] = await Promise.all([request(url), request(`${url}/report`)]);
     if (!check.current()) return;
@@ -249,10 +284,41 @@ async function checkRecovery() {
 }
 ui['check-save'].addEventListener('click', checkRecovery);
 ui['recheck-access'].addEventListener('click', checkRecovery);
-ui['sign-in-again'].addEventListener('click', () => {
+// Stops waiting for the sign-in window that is open now.
+let endSignInWait = null;
+/**
+ * Sign in without losing unsaved work. The sign-in page opens in a window of its own, and this page takes
+ * up the new session and checks access as Recheck access does. With nothing to lose, the page itself goes
+ * to the sign-in page and comes back.
+ */
+async function signInAgain() {
   if (!auth || state.saving || state.checking) return;
-  auth.doLogin();
-});
+  if (!dirty()) { auth.doLogin(); return; }
+  // Browsers allow a window only while they handle the click, so it opens before its address is known.
+  const target = window.open('', 'cedar-designer-sign-in', 'popup,width=520,height=720');
+  if (!target) {
+    if (await confirmAction('SignIn.BlockedTitle', 'SignIn.Blocked', 'SignIn.Discard')) { leaving = true; auth.doLogin(); }
+    return;
+  }
+  endSignInWait?.();
+  const finished = new BroadcastChannel('cedar-designer-sign-in');
+  endSignInWait = () => { finished.close(); endSignInWait = null; };
+  finished.addEventListener('message', async () => {
+    endSignInWait?.();
+    const session = await auth.restoreSession();
+    if (session.status === 'other-account') { message(t('SignIn.OtherAccount', { user: session.user, other: session.other }), true); return; }
+    if (session.status !== 'restored') { message(t('SignIn.NotFinished'), true); return; }
+    await checkRecovery();
+    restoreFocus(ui.save);
+  });
+  message(t('SignIn.Waiting'));
+  target.focus();
+  try { await auth.signInWith(target); } catch {
+    endSignInWait?.(); target.close();
+    message(t('Error.SignIn'), true);
+  }
+}
+ui['sign-in-again'].addEventListener('click', signInAgain);
 function confirmVersion(impact) {
   const count = impact.numberOfInstances;
   const ofVersion = impact.oldVersion ? 'OfVersion' : '';
@@ -308,7 +374,7 @@ ui['create-version']?.addEventListener('click', async () => {
     update();
   }
 });
-ui.save.addEventListener('click', async () => {
+async function save(held = focused()) {
   let attempt;
   try {
     attempt = state.beginSave(designer);
@@ -355,8 +421,29 @@ ui.save.addEventListener('click', async () => {
   } catch (error) {
     if (attempt && !attempt.current()) return;
     const unconfirmed = state.failed(error, attempt);
-    message(unconfirmed ? t('Error.SaveUnconfirmed') : saveMessage(error), true);
-  } finally { state.finish(attempt); update(); }
+    message(!unconfirmed ? saveMessage(error) :
+      error.status >= 500 ? t('Error.SaveUnconfirmedAnswer', { status: error.status }) : t('Error.SaveUnconfirmed'), true);
+  } finally { state.finish(attempt); update(); if (attempt) restoreFocus(held); }
+}
+ui.save.addEventListener('click', () => save());
+/** Whether a dialog of the page or of the designer is open. Save cannot be pressed behind one. */
+function dialogOpen() {
+  return [document, designer?.shadowRoot].some(root => root?.querySelector('dialog[open]'));
+}
+// Command-S or Ctrl-S saves as the button does. The browser would otherwise offer to save the page as a file.
+window.addEventListener('keydown', event => {
+  if (event.key?.toLowerCase() !== 's' || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  if (event.repeat || !state.ready || !state.writable || state.saving || state.checking || state.reloadRequired || dialogOpen()) return;
+  // Leaving a box is what commits a number or a date typed into it, and pressing the button leaves it.
+  const held = focused();
+  held?.blur();
+  update();
+  if (!ui.save.disabled) { save(held); return; }
+  held?.focus({ preventScroll: true });
+  const unnamed = TextPolicy.isBlank(designer?.currentArtifact?.['schema:name'] ?? '');
+  message(t(unnamed ? `Error.NameRequired.${titleKind}` : 'Header.SaveBlocked'), true);
+  refusedShortcut = true;
 });
 async function loadScript(name, digest, file = `${name}.js`) {
   await new Promise((resolve, reject) => {
@@ -396,7 +483,7 @@ try {
   route = routeFor(location.pathname === '/' ? '/templates/create' : location.pathname);
   // The address says which designer this is, so the heading waits for nothing the page loads. A narrow
   // window shortens the heading with an ellipsis, so its title holds the whole of it.
-  const titleKind = route.kind === 'value-constraint' ? 'valueConstraint' : route.kind;
+  titleKind = route.kind === 'value-constraint' ? 'valueConstraint' : route.kind;
   ui.title.textContent = ui.title.title = t(`Header.Title.${titleKind}`);
   document.title = t(`Page.Titles.${titleKind}`);
   config = await readJson(fetch(`config/host.json?v=${version}`), 'Error.ConfigurationLoad');
@@ -519,7 +606,7 @@ try {
       if (state.writable && !loaded.etag) { state.reloadRequired = true; message(t('Error.NoValidator'), true); }
     } else {
       if (!folderId) throw new Error(t('Error.NoFolder'));
-      const {data: folder} = await request(`${config.resourceRestAPI}/folders/${encodeURIComponent(resourcePathId(folderId))}`);
+      const {data: folder} = await request(folderUrl());
       designer.newArtifact(route.kind === 'field' || route.kind === 'value-constraint' ? undefined : route.kind);
       state.loaded({writable: canCreate(folder)});
       readOnlyReason = state.writable ? null : 'folder';
@@ -528,6 +615,8 @@ try {
     ui.editor.hidden = false;
     update();
     if (!state.reloadRequired) { if (state.writable) message(''); else showReadOnlyNotice(); }
+    // A new artifact needs a name first, so typing starts there. A new field first asks for its type.
+    if (!route.id && state.writable) designer.focusName?.();
   }
 } catch (error) {
   ui.editor.replaceChildren(); designer = null;

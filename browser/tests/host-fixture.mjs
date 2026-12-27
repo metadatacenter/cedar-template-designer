@@ -39,6 +39,8 @@ export async function host(page, kind='template', mode='edit', allowed=true, ini
   // identity, so a case serving one names the UUID its absolute `@id` ends in.
   const item=initial.item??'item';
   const state={allowed,language:'en',writes:[],validations:[],stored:new Map(),failure:null,impact:{canBeUpdated:true},brokenLoad:false,holdWrite:null,savedId:mode==='edit'?item:undefined,nextEtag:'"next"',loadedId:item,loadedEtag:'"opened"',...initial,item};
+  // A sign-in window is a page of its own, and the stand-in for signing in goes straight to where signing in ends.
+  await page.context().route(`${ORIGIN}/signed-in.html`,route=>state.holdSignInWindow?route.fulfill({contentType:'text/html',body:'<p>Sign-in page</p>'}):route.fulfill({contentType:'text/html',body:source('signed-in.html')}));
   await page.route('https://workspace.test/**',route=>route.fulfill({contentType:'text/html',body:'<h1>Workspace</h1>'}));
   await page.route(`${ORIGIN}/**`,async route=>{
     const url=new URL(route.request().url()),path=url.pathname;
@@ -84,7 +86,7 @@ export async function host(page, kind='template', mode='edit', allowed=true, ini
     }
     if(path==='/config/host.json')return route.fulfill({json:{workspaceFrontend:'https://workspace.test',resourceRestAPI:`${ORIGIN}/api`,userRestAPI:`${ORIGIN}/api`}});
     if(path==='/config/version.js')return route.fulfill({contentType:'text/javascript',body:"window.cedarCacheControl='fixture';"});
-    if(path==='/scripts/handlers/KeycloakUserHandler.js')return route.fulfill({contentType:'text/javascript',body:`window.KeycloakUserHandler=class{initUserHandler(ok){${state.holdSignIn ? 'window.completeTestSignIn=()=>ok(true)' : state.redirectToLogin ? 'ok(false)' : 'ok(true)'}}doLogin(){window.signInCalls=(window.signInCalls||0)+1}getParsedToken(){return{sub:'user'}}getToken(){return 'test'}refreshToken(_n,ok){ok(true)}};`});
+    if(path==='/scripts/handlers/KeycloakUserHandler.js')return route.fulfill({contentType:'text/javascript',body:`window.KeycloakUserHandler=class{initUserHandler(ok){${state.holdSignIn ? 'window.completeTestSignIn=()=>ok(true)' : state.redirectToLogin ? 'ok(false)' : 'ok(true)'}}doLogin(){window.signInCalls=(window.signInCalls||0)+1}signInWith(target){window.signInWindows=(window.signInWindows||0)+1;target.location.href='${ORIGIN}/signed-in.html';return Promise.resolve()}restoreSession(){return Promise.resolve(window.testSession||{status:'restored'})}getParsedToken(){return{sub:'user'}}getToken(){return 'test'}refreshToken(_n,ok){ok(true)}};`});
     if(path==='/components/manifest.json'&&state.shared)return route.fulfill({contentType:'application/json',body:source('components/manifest.json')});
     if(path==='/components/manifest.json')return route.fulfill({json:Object.fromEntries(['cedar-embeddable-editor','cedar-embeddable-value-constraint-designer','cedar-embeddable-designer'].map(name=>[name,{sha256:'fixture'}]))});
     if(state.shared&&path.startsWith('/components/'))return route.fulfill({contentType:path.endsWith('.css')?'text/css':path.endsWith('.json')?'application/json':path.endsWith('.woff2')?'font/woff2':'text/javascript',body:readFileSync(new URL(path.slice(1),root))});

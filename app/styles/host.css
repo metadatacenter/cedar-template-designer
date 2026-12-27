@@ -20,7 +20,7 @@ header { flex-wrap: wrap; }
 #header-lead { flex: 0 1 auto; min-width: 0; }
 #header-actions { margin-left: auto; }
 /* The designer names itself at the size a template's title is given in the form. */
-#title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--cedar-font-size-artifact-title); line-height: var(--cedar-line-height-heading); color: var(--cedar-text-title); }
+#title { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--cedar-font-size-artifact-title); line-height: var(--cedar-line-height-heading); color: var(--cedar-text-title); }
 #state {
   display: inline-flex;
   align-items: center;

@@ -51,11 +51,12 @@ function failure(outcome,language,mode,version=false){
   const kept=message=>`${message}. ${say('Error.EditsKept')}`;
   switch(outcome){
     case 400:return {message:say('Error.RequestFailed',{status:400,detail:kept(VALIDATION.message)}),reload:false,findings:1};
-    case 401:return {message:say('Error.SessionExpired'),reload:true,recheck:mode==='edit'};
-    case 403:return {message:say('Error.Forbidden'),reload:true,recheck:mode==='edit'};
+    case 401:return {message:say('Error.SessionExpired'),reload:true,recheck:true};
+    case 403:return {message:say('Error.Forbidden'),reload:true,recheck:true};
     case 404:case 409:return {message:say('Error.RequestFailed',{status:outcome,detail:kept(SERVER_MESSAGE)}),reload:true};
     case 412:return mode==='create'?{...lost,offerReload:false}:{message:say('Error.Conflict'),reload:true};
-    case 500:case 'a network failure':case 'an unidentified acknowledgement':return lost;
+    case 500:return {...lost,message:say('Error.SaveUnconfirmedAnswer',{status:500})};
+    case 'a network failure':case 'an unidentified acknowledgement':return lost;
   }
 }
 

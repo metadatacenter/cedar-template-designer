@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title data-i18n="Page.Title">CEDAR Template Designer</title>
+</head>
+<body>
+<p data-i18n="SignIn.WindowDone">You can close this window and return to the Designer.</p>
+<script>
+  // The Designer opened this window for signing in, and is still open behind it with the unsaved work.
+  const channel = new BroadcastChannel('cedar-designer-sign-in');
+  channel.postMessage('finished');
+  channel.close();
+  window.close();
+  // A browser can refuse to close the window. It then stays open with its text, in the person's language.
+  if ((navigator.languages || []).some(tag => /^hu\b/i.test(tag))) {
+    document.documentElement.lang = 'hu';
+    fetch('/i18n/hu.json').then(answer => answer.json()).then(text => {
+      for (const element of document.querySelectorAll('[data-i18n]')) {
+        element.textContent = element.dataset.i18n.split('.').reduce((node, part) => node[part], text);
+      }
+    });
+  }
+</script>
+</body>
+</html>

@@ -58,6 +58,7 @@
     "SaveUnchanged": "A legutóbbi mentés nem lett tárolva. A módosítások tárolásához mentsen újra.",
     "CheckingAccess": "Hozzáférés ellenőrzése…",
     "AccessRestored": "A hozzáférés helyreállt, és a tárolt változat nem változott. A szerkesztések megmaradtak; újra menthet.",
+    "AccessRestoredNew": "A hozzáférés helyreállt. A szerkesztések megmaradtak; újra menthet.",
     "CreatingNewVersion": "Új vázlatverzió létrehozása…"
   },
   "Version": {
@@ -79,6 +80,15 @@
     "ReloadTitle": "Újratölti a legújabb változatot?",
     "Discard": "Módosítások elvetése",
     "Reload": "Elvetés és újratöltés"
+  },
+  "SignIn": {
+    "Waiting": "Jelentkezzen be a megnyílt ablakban. A módosításai itt maradnak.",
+    "WindowDone": "Bezárhatja ezt az ablakot, és visszatérhet a tervezőhöz.",
+    "NotFinished": "Még nincs bejelentkezve. A módosításai továbbra is itt vannak. Próbálja újra az Újbóli bejelentkezés gombbal.",
+    "OtherAccount": "A böngészőben {{other}} van bejelentkezve, de ezeket a módosításokat {{user}} végezte. Jelentkezzen ki a CEDAR-ból, majd a mentéshez jelentkezzen be mint {{user}}.",
+    "BlockedTitle": "Elveti a módosításokat, és bejelentkezik?",
+    "Blocked": "A böngésző letiltotta a bejelentkezési ablakot. A módosítások megtartásához engedélyezze az előugró ablakokat ezen az oldalon, vagy jelentkezzen be a CEDAR-ba egy másik lapon, majd válassza a Hozzáférés újraellenőrzése lehetőséget. Ha itt jelentkezik be, a nem mentett módosításai elvesznek.",
+    "Discard": "Elvetés és bejelentkezés"
   },
   "Error": {
     "UnknownRoute": "Ismeretlen tervezőútvonal. Nyisson meg egy sablont, elemet, mezőt vagy értékmegkötést a Munkaterületről.",
@@ -116,6 +126,7 @@
     "DocumentChanged": "A dokumentum megváltozott a mentés előkészítése közben. Ellenőrizze, és mentse újra.",
     "InvalidArtifact": "Az adattár eltérő vagy hiányos artefaktumot adott vissza. Próbálja újra az újratöltéssel.",
     "SaveUnconfirmed": "A legutóbbi mentésre nem érkezett válasz, ezért a tervező nem tudja, tárolták-e. A módosítások továbbra is itt vannak.",
+    "SaveUnconfirmedAnswer": "A kiszolgáló hibával válaszolt a legutóbbi mentésre ({{status}}), ezért a tervező nem tudja, tárolták-e. A módosítások továbbra is itt vannak.",
     "Unreachable": "A kiszolgáló nem érhető el. Ellenőrizze a kapcsolatot, és próbálja újra.",
     "Unreadable": "A CEDAR nem tudja beolvasni ezt az artefaktumot, ezért nem nyitható meg. {{detail}}",
     "SessionEnded": "A munkamenete lejárt. Jelentkezzen be újra.",

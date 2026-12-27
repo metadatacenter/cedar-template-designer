@@ -80,6 +80,7 @@ test("refresh failure reaches the host instead of silently continuing", async ()
   keycloak.updateToken = async () => {
     throw new Error("expired");
   };
+  keycloak.init = async () => false;
   let failed = false;
   await handler.refreshToken(
     30,
@@ -87,6 +88,70 @@ test("refresh failure reaches the host instead of silently continuing", async ()
     () => (failed = true),
   );
   assert.equal(failed, true);
+});
+/** A handler whose page signed in as `first`, and whose next silent check finds `next`. */
+async function signedIn(first, next) {
+  const adapters = [];
+  const window = { cedarAuthUrl: "https://auth.example/", location: { origin: "https://designer.example" } };
+  const context = {
+    console, window,
+    Keycloak: class {
+      constructor() { adapters.push(this); this.session = adapters.length === 1 ? first : next; }
+      async init(options) {
+        this.options = options;
+        if (this.session instanceof Error) throw this.session;
+        if (!this.session) return false;
+        this.token = `token-${this.session.sub}-${adapters.length}`;
+        this.tokenParsed = this.session;
+        return true;
+      }
+      async updateToken() { throw new Error("The session has ended"); }
+      async createLoginUrl(options) { this.login = options; return "https://auth.example/sign-in"; }
+    },
+  };
+  vm.runInNewContext(source, context);
+  const handler = new context.window.KeycloakUserHandler();
+  await handler.initUserHandler(() => {}, () => assert.fail());
+  return { handler, adapters };
+}
+const ANA = { sub: "ana", preferred_username: "ana@example.org" };
+test("a page whose session ended takes up the browser's new sign-in without leaving", async () => {
+  const { handler, adapters } = await signedIn(ANA, ANA);
+  let refreshed = false;
+  await handler.refreshToken(30, () => (refreshed = true), () => assert.fail());
+  assert.equal(refreshed, true);
+  assert.equal(handler.getToken(), "token-ana-2");
+  assert.equal(adapters[1].options.onLoad, "check-sso");
+  // The adapter's fallback for a browser without third-party cookies would navigate this page away.
+  assert.equal(adapters[1].options.silentCheckSsoFallback, false);
+  assert.equal(adapters[0].options.silentCheckSsoFallback, undefined);
+});
+test("another account never takes over a page that holds someone's work", async () => {
+  const { handler } = await signedIn(ANA, { sub: "ben", preferred_username: "ben@example.org" });
+  const session = await handler.restoreSession();
+  assert.deepEqual({ ...session }, { status: "other-account", user: "ana@example.org", other: "ben@example.org" });
+  assert.equal(handler.getToken(), "token-ana-1");
+  let failed = false;
+  await handler.refreshToken(30, () => assert.fail(), () => (failed = true));
+  assert.equal(failed, true);
+});
+test("a silent check that fails or finds nobody leaves the page signed out", async () => {
+  for (const next of [null, new Error("Timeout when waiting for the frame")]) {
+    const { handler } = await signedIn(ANA, next);
+    assert.equal((await handler.restoreSession()).status, "signed-out");
+  }
+});
+test("checks asked for together share one silent check", async () => {
+  const { handler, adapters } = await signedIn(ANA, ANA);
+  await Promise.all([handler.restoreSession(), handler.restoreSession()]);
+  assert.equal(adapters.length, 2);
+});
+test("a sign-in window goes to the sign-in page and comes back to a page of this host", async () => {
+  const { handler, adapters } = await signedIn(ANA, ANA);
+  const target = { location: {} };
+  await handler.signInWith(target);
+  assert.equal(target.location.href, "https://auth.example/sign-in");
+  assert.deepEqual({ ...adapters[0].login }, { redirectUri: "https://designer.example/signed-in.html", loginHint: "ana@example.org" });
 });
 test("initialization retains the original adapter failure in diagnostics and the callback", async () => {
   const { handler, keycloak, calls } = setup();

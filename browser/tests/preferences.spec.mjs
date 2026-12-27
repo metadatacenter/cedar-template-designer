@@ -157,7 +157,7 @@ async function openPreferences(page) {
   return dialog;
 }
 const emailType = dialog => dialog.getByRole('group', {name: 'Visible field types'}).getByRole('checkbox', {name: 'Email', exact: true});
-const requiredOption = dialog => dialog.getByRole('checkbox', {name: /Show "Required" checkbox/});
+const requiredOption = dialog => dialog.getByRole('checkbox', {name: /Show "Requirement" list/});
 
 test('the real designer: what the author chooses in its dialog is there after a reload', async ({page}) => {
   test.skip(!DESIGNER_HAS_PREFERENCES, 'The installed designer predates the preferences interface.');
