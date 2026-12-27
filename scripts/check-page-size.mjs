@@ -52,7 +52,9 @@ export async function pageSize(root) {
   const report = { mode: shared ? 'shared' : 'standalone', initial: sum('initial'), total: sum(), files: [...files.values()] };
   // 2026-12-18: shared editors bundle grew with compositional coded-rule schemas & CEVCD composition UI
   // (measured shared total 4,237,164 raw / 1,039,505 gzip); raise shared limits while preserving headroom.
-  const limits = shared ? { initial: [4200000, 1050000], total: [4400000, 1150000] }
+  // 2026-12-27: the term picker's separate Select buttons, exclusion search and discard question add
+  // 29,957 raw / 7,148 gzip (measured shared total 4,413,578 raw / 1,077,746 gzip); raise the raw total only.
+  const limits = shared ? { initial: [4200000, 1050000], total: [4450000, 1150000] }
     : { initial: [5200000, 1300000], total: [5350000, 1400000] };
   for (const phase of ['initial', 'total']) {
     const [bytes, gzip] = limits[phase];
