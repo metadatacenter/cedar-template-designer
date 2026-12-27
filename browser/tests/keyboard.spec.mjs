@@ -88,8 +88,17 @@ test('a read-only artifact ignores the save shortcut', async ({page}) => {
 });
 
 for (const kind of ['template', 'element', 'field'])
-  test(`the tab and the page heading name the ${kind} designer`, async ({page}) => {
+  test(`the ${kind} tab follows the artifact name while its heading identifies the designer`, async ({page}) => {
     await host(page, kind);
-    await expect(page).toHaveTitle(text('en', `Page.Titles.${kind}`));
-    await expect(page.getByRole('heading', {level: 1})).toHaveText(text('en', `Header.Title.${kind}`));
+    const title = text('en', `Page.Titles.${kind}`);
+    const heading = page.getByRole('heading', {level: 1});
+    const headingText = text('en', `Header.Title.${kind}`);
+    await expect(page).toHaveTitle(`Opened – ${title}`);
+    await expect(heading).toHaveText(headingText);
+    await edit(page, 'Renamed');
+    await expect(page).toHaveTitle(`Renamed – ${title}`);
+    await expect(heading).toHaveText(headingText);
+    await edit(page, '   ');
+    await expect(page).toHaveTitle(title);
+    await expect(heading).toHaveText(headingText);
   });
