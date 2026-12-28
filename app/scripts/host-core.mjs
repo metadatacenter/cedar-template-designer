@@ -27,10 +27,53 @@ export function routeFor(pathname) {
   };
 }
 
-export function nextDraftVersion(currentVersion) {
+export function nextDraftVersion(currentVersion, existingVersions = []) {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(currentVersion ?? '').trim());
-  if (!match) return '0.0.2';
-  return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
+  const existing = new Set(
+    (Array.isArray(existingVersions) ? existingVersions : [])
+      .map(v => (typeof v === 'string' ? v.trim() : ''))
+      .filter(Boolean),
+  );
+  let major = match ? Number(match[1]) : 0;
+  let minor = match ? Number(match[2]) : 0;
+  let patch = match ? Number(match[3]) + 1 : 2;
+  let candidate = `${major}.${minor}.${patch}`;
+  while (existing.has(candidate)) {
+    patch += 1;
+    candidate = `${major}.${minor}.${patch}`;
+  }
+  return candidate;
+}
+
+/** Collect every field's value-constraint binding keyed by its schema path (matching SchemaBindingWrite). */
+function collectValueConstraintRefs(node, path = '/', refs = new Map()) {
+  if (!node || typeof node !== 'object') return refs;
+  const target = node.type === 'array' && node.items && typeof node.items === 'object' ? node.items : node;
+  const ref = target._valueConstraintRef ?? target.valueConstraintRef ?? target._valueConstraints?.valueConstraintRef;
+  if (ref && typeof ref === 'object') {
+    const refId = ref['@id'] ?? ref.id;
+    if (typeof refId === 'string' && refId) refs.set(path, `${refId}\0${ref.version ?? ''}`);
+  } else if (typeof ref === 'string' && ref) {
+    refs.set(path, ref);
+  }
+  if (target.properties && typeof target.properties === 'object' && !Array.isArray(target.properties)) {
+    for (const [key, child] of Object.entries(target.properties)) {
+      if (child && typeof child === 'object') {
+        const escaped = key.replace(/~/g, '~0').replace(/\//g, '~1');
+        collectValueConstraintRefs(child, `${path}children/${escaped}/`, refs);
+      }
+    }
+  }
+  return refs;
+}
+
+/** True when any previously bound field path lost or changed its value-constraint binding. */
+export function dropsValueConstraintBinding(before, after) {
+  const prior = collectValueConstraintRefs(before);
+  if (!prior.size) return false;
+  const next = collectValueConstraintRefs(after);
+  for (const [path, key] of prior) if (next.get(path) !== key) return true;
+  return false;
 }
 
 export function workspaceReturn(base, requested, folderId) {
@@ -304,20 +347,73 @@ export function valueConstraintSource(request, base, { open } = {}) {
 export function valueConstraintDesignerConfig(request, resourceBase, terminologyBase, fetcher = fetch, { open } = {}) {
   const source = valueConstraintSource(request, resourceBase);
   const terminologyRoot = terminologyBase ? terminologyBase.replace(/\/+$/, '') : '';
+  const mapSearchRow = item => ({
+    id: item.id,
+    version: item.version,
+    ...(item.name ? { name: item.name } : {}),
+    ...(typeof item.description === 'string' && !TextPolicy.isBlank(item.description) ? { description: item.description } : {}),
+    ...(item.status ? { status: item.status } : {}),
+    ...(item.datatype ? { datatype: item.datatype } : {}),
+  });
+  async function resolveRulesReferences(rules, signal) {
+    if (!rules || typeof rules !== 'object') return rules;
+    const copy = JsonSourcePolicy.clone(rules);
+    const cache = new Map();
+    const resolveList = async (list, seen, depth) => {
+      if (!Array.isArray(list) || depth > 8) return;
+      for (const entry of list) {
+        if (!entry || typeof entry !== 'object') continue;
+        if (entry.type === 'intersection' && Array.isArray(entry.of)) {
+          await resolveList(entry.of, seen, depth);
+          continue;
+        }
+        const isRef = entry.type === 'reference' || (!entry.type && typeof entry.id === 'string' && typeof entry.version === 'string');
+        if (!isRef || entry.resolved) continue;
+        const id = typeof entry.id === 'string' ? entry.id.trim() : '';
+        const version = typeof entry.version === 'string' ? entry.version.trim() : '';
+        if (!id || !version) continue;
+        const key = `${id}\0${version}`;
+        if (seen.has(key)) continue;
+        let snapshot = cache.get(key);
+        if (!snapshot) {
+          const doc = await source.load(id, { version, signal });
+          const refRules = doc?._valueConstraints;
+          if (!refRules || !Array.isArray(refRules.values)) continue;
+          const nextSeen = new Set(seen);
+          nextSeen.add(key);
+          const refValues = JsonSourcePolicy.clone(refRules.values);
+          const refExclude = Array.isArray(refRules.exclude) ? JsonSourcePolicy.clone(refRules.exclude) : [];
+          await resolveList(refValues, nextSeen, depth + 1);
+          await resolveList(refExclude, nextSeen, depth + 1);
+          snapshot = {
+            values: refValues,
+            ...(refExclude.length > 0 ? { exclude: refExclude } : {}),
+            includeInactive: refRules.includeInactive === true,
+          };
+          cache.set(key, snapshot);
+        }
+        entry.resolved = JsonSourcePolicy.clone(snapshot);
+      }
+    };
+    await resolveList(copy.values, new Set(), 0);
+    await resolveList(copy.exclude, new Set(), 0);
+    return copy;
+  }
   return {
-    async searchValueConstraints(query) {
+    async searchValueConstraints(query, options) {
       // CEVCD references and excludes only coded value constraints.
-      const { results } = await source.search(query, { datatypes: ['iri'] });
-      return results
+      const { results, nextCursor } = await source.search(query, {
+        datatypes: ['iri'],
+        ...(options?.cursor ? { cursor: options.cursor } : {}),
+        ...(options?.signal ? { signal: options.signal } : {}),
+      });
+      const mapped = results
         .filter(item => typeof item.version === 'string' && !TextPolicy.isBlank(item.version))
-        .map(item => ({
-          id: item.id,
-          version: item.version,
-          ...(item.name ? { name: item.name } : {}),
-          ...(typeof item.description === 'string' && !TextPolicy.isBlank(item.description) ? { description: item.description } : {}),
-          ...(item.status ? { status: item.status } : {}),
-          ...(item.datatype ? { datatype: item.datatype } : {}),
-        }));
+        .map(mapSearchRow);
+      if (options && 'paginated' in options && options.paginated) {
+        return { results: mapped, ...(nextCursor ? { nextCursor } : {}) };
+      }
+      return mapped;
     },
     /*
      * The name, description and status of a referenced revision, which the artifact does not store.
@@ -346,7 +442,8 @@ export function valueConstraintDesignerConfig(request, resourceBase, terminology
       };
     },
     ...(open ? { openValueConstraint: open } : {}),
-    async expandValueConstraint(query) {
+    async expandValueConstraint(query, signal) {
+      const activeSignal = signal ?? query?.signal;
       if (!query.unsavedChanges && query.id) {
         const params = new URLSearchParams({
           limit: String(query.limit),
@@ -357,12 +454,14 @@ export function valueConstraintDesignerConfig(request, resourceBase, terminology
         if (query.lang) params.set('lang', query.lang);
         const { data } = await request(
           `${resourceBase}/value-constraints/${encodeURIComponent(resourcePathId(query.id))}/expand?${params}`,
+          { signal: activeSignal },
         );
         return data;
       }
       if (!terminologyRoot) throw new BackendError(0);
+      const resolvedValueConstraints = await resolveRulesReferences(query.valueConstraints, activeSignal);
       const body = {
-        valueConstraints: query.valueConstraints,
+        valueConstraints: resolvedValueConstraints,
         limit: query.limit,
         offset: query.offset,
         ...(query.filter ? { filter: query.filter } : {}),
@@ -375,8 +474,10 @@ export function valueConstraintDesignerConfig(request, resourceBase, terminology
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JsonSourcePolicy.stringify(body),
+          signal: activeSignal,
         });
-      } catch {
+      } catch (error) {
+        if (error?.name === 'AbortError') throw error;
         throw new BackendError(0);
       }
       const text = await response.text();

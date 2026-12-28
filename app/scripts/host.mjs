@@ -5,7 +5,7 @@ document.getElementById('back-icon').innerHTML = iconSvg('back');
 document.getElementById('version-icon').innerHTML = iconSvg('new-record');
 const version = encodeURIComponent(window.cedarCacheControl || 'local');
 // The production host is bundled; these imports share one translation/state instance.
-import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, routeFor, nextDraftVersion, workspaceReturn, canEdit, canCreateDraft, parentFolderId, canCreate, createBackend, BackendError, ownerOnlyRefusal, openingMessage, saveMessage, childSource, valueConstraintSource, valueConstraintDesignerConfig, saveArtifact, DesignerCoordinator, waitForDesigner } from './host-core.mjs';
+import { resourceSelector, resourcePathId, useDeploymentApi, mintIdentity, routeFor, nextDraftVersion, dropsValueConstraintBinding, workspaceReturn, canEdit, canCreateDraft, parentFolderId, canCreate, createBackend, BackendError, ownerOnlyRefusal, openingMessage, saveMessage, childSource, valueConstraintSource, valueConstraintDesignerConfig, saveArtifact, DesignerCoordinator, waitForDesigner } from './host-core.mjs';
 import { DesignerPreferenceStore, preferenceScope } from './host-preferences.mjs';
 import { reusableSource, ReusableJournal } from './reusable-artifacts.mjs';
 import { t, counted, detectLanguage, setLanguage, localizeDocument } from './i18n.mjs';
@@ -356,7 +356,12 @@ ui['create-version']?.addEventListener('click', async () => {
   ui['create-version'].disabled = true;
   message(t('Message.CreatingNewVersion'));
   try {
-    const newVersion = nextDraftVersion(state.stored?.['pav:version']);
+    let existingVersions = [];
+    try {
+      const history = await valueConstraintSource(request, config.resourceRestAPI).versions(route.id);
+      if (Array.isArray(history)) existingVersions = history.map(row => row?.version).filter(Boolean);
+    } catch { /* Fall back to the next patch increment when version history is unavailable. */ }
+    const newVersion = nextDraftVersion(state.stored?.['pav:version'], existingVersions);
     const { data } = await request(`${config.resourceRestAPI}/command/create-draft-artifact`, {
       method: 'POST',
       body: {
@@ -388,29 +393,6 @@ ui['create-version']?.addEventListener('click', async () => {
 function readCurrentArtifact() {
   try { return designer?.currentArtifact ?? null; }
   catch { return null; }
-}
-function collectValueConstraintRefs(node, refs = new Set()) {
-  if (!node || typeof node !== 'object') return refs;
-  if (Array.isArray(node)) {
-    for (const item of node) collectValueConstraintRefs(item, refs);
-    return refs;
-  }
-  const ref = node._valueConstraintRef ?? node.valueConstraintRef ?? node._valueConstraints?.valueConstraintRef;
-  if (ref && typeof ref === 'object') {
-    const refId = ref['@id'] ?? ref.id;
-    if (typeof refId === 'string' && refId) refs.add(`${refId}\0${ref.version ?? ''}`);
-  } else if (typeof ref === 'string' && ref) {
-    refs.add(ref);
-  }
-  for (const value of Object.values(node)) collectValueConstraintRefs(value, refs);
-  return refs;
-}
-function dropsValueConstraintBinding(before, after) {
-  const prior = collectValueConstraintRefs(before);
-  if (!prior.size) return false;
-  const next = collectValueConstraintRefs(after);
-  for (const key of prior) if (!next.has(key)) return true;
-  return false;
 }
 async function save(held = focused()) {
   let attempt;
