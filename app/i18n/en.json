@@ -102,6 +102,7 @@
     "EditsKept": "Your edits have been kept.",
     "InvalidSearchCursor": "Invalid repository search cursor.",
     "ChooseReusable": "Choose a reusable field or element.",
+    "FieldTypeRequired": "Choose a field type before saving.",
     "NameRequired": {
       "template": "Enter a template name before saving.",
       "element": "Enter an element name before saving.",

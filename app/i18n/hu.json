@@ -102,6 +102,7 @@
     "EditsKept": "A szerkesztései megmaradtak.",
     "InvalidSearchCursor": "Érvénytelen tárhelykeresési kurzor.",
     "ChooseReusable": "Válasszon egy újrafelhasználható mezőt vagy elemet.",
+    "FieldTypeRequired": "Mentés előtt válasszon mezőtípust.",
     "NameRequired": {
       "template": "Mentés előtt adja meg a sablon nevét.",
       "element": "Mentés előtt adja meg az elem nevét.",

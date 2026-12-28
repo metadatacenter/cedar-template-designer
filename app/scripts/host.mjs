@@ -112,7 +112,8 @@ function update() {
   ui['sign-in-again'].hidden = !(openingAccessRefused || canRecheckOpeningAccess() || state.canRecheckAccess ||
     (state.reloadRequired && !route?.id && !state.uncertainCreation) || (checkSignedOut && (state.uncertainCreation || state.canCheckSave)));
   if (baseTitle) {
-    const rawName = designer?.currentArtifact?.['schema:name'];
+    const current = readCurrentArtifact();
+    const rawName = current?.['schema:name'] ?? state.stored?.['schema:name'];
     const artifactName = typeof rawName === 'string' ? rawName.trim() : '';
     document.title = artifactName ? `${artifactName} – ${baseTitle}` : baseTitle;
   }
@@ -384,6 +385,33 @@ ui['create-version']?.addEventListener('click', async () => {
     update();
   }
 });
+function readCurrentArtifact() {
+  try { return designer?.currentArtifact ?? null; }
+  catch { return null; }
+}
+function collectValueConstraintRefs(node, refs = new Set()) {
+  if (!node || typeof node !== 'object') return refs;
+  if (Array.isArray(node)) {
+    for (const item of node) collectValueConstraintRefs(item, refs);
+    return refs;
+  }
+  const ref = node._valueConstraintRef ?? node.valueConstraintRef ?? node._valueConstraints?.valueConstraintRef;
+  if (ref && typeof ref === 'object') {
+    const refId = ref['@id'] ?? ref.id;
+    if (typeof refId === 'string' && refId) refs.add(`${refId}\0${ref.version ?? ''}`);
+  } else if (typeof ref === 'string' && ref) {
+    refs.add(ref);
+  }
+  for (const value of Object.values(node)) collectValueConstraintRefs(value, refs);
+  return refs;
+}
+function dropsValueConstraintBinding(before, after) {
+  const prior = collectValueConstraintRefs(before);
+  if (!prior.size) return false;
+  const next = collectValueConstraintRefs(after);
+  for (const key of prior) if (!next.has(key)) return true;
+  return false;
+}
 async function save(held = focused()) {
   let attempt;
   try {
@@ -391,9 +419,11 @@ async function save(held = focused()) {
     if (!attempt) return;
     checkSignedOut = false;
     update(); message(t('State.Saving'));
+    const detachBindings = Boolean(designer.hasDetachedBindings) &&
+      (!state.stored || dropsValueConstraintBinding(state.stored, attempt.artifact));
     const result = await saveArtifact({ request, base: config.resourceRestAPI, route,
       artifact: attempt.artifact, etag: state.etag, folderId, confirmVersion,
-      detachBindings: Boolean(designer.hasDetachedBindings),
+      detachBindings,
       // Every attempt of a create or new version reuses one identity until a write under it is confirmed.
       identity: () => state.identity(() => mintIdentity(route.collection)),
       stillCurrent: () => state.matches(attempt, designer), onWrite: write => { attempt.write = write; } });
@@ -412,7 +442,7 @@ async function save(held = focused()) {
     const address = new URL(location.href);
     address.pathname = `/${route.kind}s/edit/${encodeURIComponent(resourcePathId(route.id))}`;
     window.history.replaceState(null, '', address.href);
-    if (newIdentity && state.matches(attempt, designer) && await reopen(attempt)) {
+    if ((newIdentity || detachBindings) && state.matches(attempt, designer) && await reopen(attempt)) {
       message(state.reloadRequired ? t('Error.NoValidator') : '', state.reloadRequired);
       return;
     }
@@ -439,7 +469,8 @@ async function save(held = focused()) {
 ui.save.addEventListener('click', () => save());
 /** Whether a dialog of the page or of the designer is open. Save cannot be pressed behind one. */
 function dialogOpen() {
-  return [document, designer?.shadowRoot].some(root => root?.querySelector('dialog[open]'));
+  return [document, designer?.shadowRoot].some(root =>
+    root?.querySelector('dialog[open], [role="dialog"][aria-modal="true"]'));
 }
 // Command-S or Ctrl-S saves as the button does. The browser would otherwise offer to save the page as a file.
 window.addEventListener('keydown', event => {
@@ -452,8 +483,10 @@ window.addEventListener('keydown', event => {
   update();
   if (!ui.save.disabled) { save(held); return; }
   held?.focus({ preventScroll: true });
-  const unnamed = TextPolicy.isBlank(designer?.currentArtifact?.['schema:name'] ?? '');
-  message(t(unnamed ? `Error.NameRequired.${titleKind}` : 'Header.SaveBlocked'), true);
+  const current = readCurrentArtifact();
+  const noField = route?.kind === 'field' && current === null && !(designer?.validationReport?.issues?.length);
+  const unnamed = current !== null && TextPolicy.isBlank(current?.['schema:name'] ?? '');
+  message(t(noField ? 'Error.FieldTypeRequired' : unnamed ? `Error.NameRequired.${titleKind}` : 'Header.SaveBlocked'), true);
   refusedShortcut = true;
 });
 async function loadScript(name, digest, file = `${name}.js`) {
@@ -598,18 +631,17 @@ try {
       const [loaded, report] = await openingArtifact;
       if (!loaded.data || resourcePathId(loaded.data['@id']) !== resourcePathId(route.id)) throw new Error(t('Error.InvalidArtifact'));
       route.id = loaded.data['@id']; // Keep the stored identity for subsequent PUT bodies.
-      let projection, superseded;
       try {
         designer.loadArtifact(loaded.data);
-        projection = designer.currentArtifact;
-        // Stored shapes the designer cannot represent, which Save must not carry back to the server.
-        superseded = designer.validationReport?.superseded;
       } catch (error) {
         // The reader refuses an artifact it cannot read, such as one whose child is stored under a
         // reserved key, and says why in its own words, which name the place in the artifact.
         unreadable = true;
         throw new Error(t('Error.Unreadable', { detail: error.message }));
       }
+      const projection = readCurrentArtifact() ?? loaded.data;
+      // Stored shapes the designer cannot represent, which Save must not carry back to the server.
+      const superseded = designer.validationReport?.superseded;
       state.loaded({ artifact: loaded.data, projection, superseded, etag: loaded.etag, writable: canEdit(report.data, loaded.data) });
       canCreateNewVersion = route.kind === 'value-constraint' && canCreateDraft(report.data, loaded.data);
       const artifactParent = parentFolderId(report.data, loaded.data['@id']);

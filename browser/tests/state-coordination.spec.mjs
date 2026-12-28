@@ -112,6 +112,8 @@ for(const reason of ['new-version','missing-validator','invalid-draft','unreadab
     expect(await page.locator('#editor > *').evaluate(el=>el.currentArtifact['schema:name'])).toBe('Newer');
   }
   await expect(page.locator('#save')).toBeDisabled();
+  await expect(page.locator('#state')).not.toHaveText('Saving…');
+  expect(await page.locator('#editor > *').evaluate(el=>el.inert)).toBe(false);
   if(reason==='new-version')await expect(page).toHaveURL(/\/templates\/edit\/new-draft/);
   if(reason==='new-version'||reason==='missing-validator')await expect(page.locator('#reload')).toBeVisible();
   expect(state.writes).toHaveLength(1);
