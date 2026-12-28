@@ -17,14 +17,34 @@ function getCedarAuthUrl() {
   return location.protocol + '//' + labels.join('.') + (location.port ? ':' + location.port : '');
 }
 
+/**
+ * Where the browser lets the sign-in host store nothing from a hidden frame, the adapter looks for the
+ * present sign-in by sending the whole page there and back. As an ordinary move that trip is a step in the
+ * browser's history, and Back returns to a page that sends itself away again. Replacing the page adds no step.
+ */
+function withoutHistoryStep(keycloak) {
+  const login = keycloak.login;
+  keycloak.login = function (options) {
+    if (!options || options.prompt !== 'none') {
+      return login.call(keycloak, options);
+    }
+    return keycloak.createLoginUrl(options).then(function (url) {
+      window.location.replace(url);
+      // The page is leaving, so nothing that waits for the sign-in goes on.
+      return new Promise(function () {});
+    });
+  };
+  return keycloak;
+}
+
 function KeycloakUserHandler() {
 
   function connect() {
-    return new Keycloak({
+    return withoutHistoryStep(new Keycloak({
       "realm"   : "CEDAR",
       "url"     : getCedarAuthUrl(),
       "clientId": "cedar-angular-app"
-    });
+    }));
   }
 
   let keycloak = connect();

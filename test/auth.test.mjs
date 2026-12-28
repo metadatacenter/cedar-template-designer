@@ -13,7 +13,7 @@ const source = module.replace(adapterImport, "");
 function setup(window = {
   cedarAuthUrl: "https://auth.example/",
   location: { origin: "https://workspace.example" },
-}) {
+}, adapt = () => {}) {
   const calls = { errors: [] };
   const keycloak = {
     init: async (options) => {
@@ -30,6 +30,7 @@ function setup(window = {
     token: "test-token",
     tokenParsed: { sub: "test" },
   };
+  adapt(keycloak);
   const context = {
     console: { error: (...args) => calls.errors.push(args) },
     window,
@@ -74,6 +75,25 @@ test("without a configured address the sign-in host replaces the application's o
   assert.equal(signIn("https://workspace.staging.metadatacenter.org"), "https://auth.staging.metadatacenter.org");
   assert.equal(signIn("http://localhost:4202"), "http://localhost:4202");
   assert.equal(signIn("http://127.0.0.1:4202"), "http://127.0.0.1:4202");
+});
+test("looking for the present sign-in replaces the page, and signing in leaves it", async () => {
+  const went = [];
+  const window = {
+    cedarAuthUrl: "https://auth.example/",
+    location: { origin: "https://app.example", replace: (url) => went.push(["replace", url]) },
+  };
+  // keycloak-js sends the page away through its own login, whether it only looks or a person signs in.
+  const { handler, keycloak } = setup(window, (adapter) => {
+    adapter.login = function (options) { went.push(["leave", options, this === adapter]); };
+    adapter.createLoginUrl = async ({ prompt }) => `https://auth.example/sign-in?prompt=${prompt}`;
+  });
+  keycloak.login({ prompt: "none" });
+  await new Promise((done) => setTimeout(done));
+  handler.doLogin();
+  assert.deepEqual(went, [
+    ["replace", "https://auth.example/sign-in?prompt=none"],
+    ["leave", undefined, true],
+  ]);
 });
 test("refresh failure reaches the host instead of silently continuing", async () => {
   const { handler, keycloak } = setup();
