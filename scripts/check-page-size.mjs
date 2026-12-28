@@ -57,7 +57,10 @@ export async function pageSize(root) {
   // 2026-12-27: value-constraint UI review fixes (composed picker/preview attribution, vocabulary hint,
   // reference live search, release-history provenance, inline confirmations) grow the shared editors
   // bundle to 4,456,602 raw / 1,089,260 gzip; raise the raw total ceiling to 4,500,000 while keeping gzip fixed.
-  const limits = shared ? { initial: [4210000, 1050000], total: [4500000, 1150000] }
+  // 2026-12-28: aligned CED/CEE/CEVCD/CMTL dev packages (BCP-47 @context/@language meta-schemas and
+  // recent editor fixes) measure 4,234,263 raw / 961,373 gzip initial and 4,502,885 raw / 1,102,448 gzip
+  // total; raise raw ceilings to 4,260,000 / 4,530,000 while keeping both gzip limits fixed.
+  const limits = shared ? { initial: [4260000, 1050000], total: [4530000, 1150000] }
     : { initial: [5200000, 1300000], total: [5350000, 1400000] };
   for (const phase of ['initial', 'total']) {
     const [bytes, gzip] = limits[phase];
