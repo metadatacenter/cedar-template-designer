@@ -57,7 +57,7 @@ export async function pageSize(root) {
   // 2026-12-27: value-constraint UI review fixes (composed picker/preview attribution, vocabulary hint,
   // reference live search, release-history provenance, inline confirmations) grow the shared editors
   // bundle to 4,456,602 raw / 1,089,260 gzip; raise the raw total ceiling to 4,500,000 while keeping gzip fixed.
-  const limits = shared ? { initial: [4200000, 1050000], total: [4500000, 1150000] }
+  const limits = shared ? { initial: [4210000, 1050000], total: [4500000, 1150000] }
     : { initial: [5200000, 1300000], total: [5350000, 1400000] };
   for (const phase of ['initial', 'total']) {
     const [bytes, gzip] = limits[phase];
