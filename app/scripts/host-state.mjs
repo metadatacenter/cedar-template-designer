@@ -73,6 +73,8 @@ export class DesignerCoordinator {
   #identity;
   // The create or new version whose answer was lost, until a read of its identity settles it.
   #creation;
+  // A create the server refused for the session or for lack of access, which stored nothing.
+  #creationRefused = false;
 
   loaded({ artifact, projection = artifact, etag, writable, superseded = [] }) {
     if (!this.#active) return;
@@ -94,6 +96,7 @@ export class DesignerCoordinator {
     this.#committed = false;
     this.#identity = undefined;
     this.#creation = undefined;
+    this.#creationRefused = false;
   }
   /** The identity for this page's next create or new version, minted by `mint` the first time. */
   identity(mint) {
@@ -242,6 +245,7 @@ export class DesignerCoordinator {
       this.#pendingUpdate = {attempt, opened: JsonSourcePolicy.clone(this.stored),
         submitted: JsonSourcePolicy.clone(attempt.write?.body ?? attempt.artifact), etag: this.etag, purpose: accessRefused ? 'access' : 'save'};
     }
+    this.#creationRefused = accessRefused && !unconfirmed && this.stored === undefined;
     if (unconfirmed && write.createsIdentity) {
       this.uncertainCreation = true;
       const creation = this.#creationOf(write, attempt);
@@ -270,12 +274,23 @@ export class DesignerCoordinator {
   }
   /** The unsettled create or new version, with the template it was drawn from. */
   get creation() { return this.uncertainCreation && this.#creation ? JsonSourcePolicy.clone({ ...this.#creation, opened: this.stored }) : undefined; }
-  get canRecheckAccess() { return this.#active && this.#pendingUpdate?.purpose === 'access' && !this.uncertainCreation; }
+  get canRecheckAccess() {
+    return this.#active && !this.uncertainCreation && (this.#creationRefused || this.#pendingUpdate?.purpose === 'access');
+  }
   beginCheck() {
     if (!(this.canCheckSave || this.canRecheckAccess) || this.saving || this.checking) return null;
     const generation = ++this.#generation;
     this.checking = true;
     return { current: () => this.#active && generation === this.#generation };
+  }
+  /** Allow a refused create again once its folder can be written to. It stored nothing, so there is nothing to reconcile. */
+  creationChecked(check, writable) {
+    if (!check?.current() || !this.#creationRefused) return 'obsolete';
+    if (!writable) return 'readonly';
+    this.reloadRequired = false;
+    this.#server = undefined;
+    this.#creationRefused = false;
+    return 'unchanged';
   }
   checked(check, latest, writable) {
     if (!check?.current() || !this.#pendingUpdate) return 'obsolete';

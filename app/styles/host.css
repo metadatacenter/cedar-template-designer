@@ -18,9 +18,9 @@ header { display: flex; align-items: center; gap: var(--cedar-space-4); padding:
 header { flex-wrap: wrap; }
 #header-lead, #header-actions { display: flex; align-items: center; gap: var(--cedar-space-4); }
 #header-lead { flex: 0 1 auto; min-width: 0; }
-#header-actions { margin-left: auto; }
+#header-actions { flex-wrap: wrap; margin-left: auto; }
 /* The designer names itself at the size a template's title is given in the form. */
-#title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--cedar-font-size-artifact-title); line-height: var(--cedar-line-height-heading); color: var(--cedar-text-title); }
+#title { margin: 0; font-weight: var(--cedar-font-weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--cedar-font-size-artifact-title); line-height: var(--cedar-line-height-heading); color: var(--cedar-text-title); }
 #state {
   display: inline-flex;
   align-items: center;
@@ -61,10 +61,10 @@ cedar-embeddable-designer { display: block; height: 100%; }
 #server-issues-list { max-height: 25vh; overflow: auto; }
 /* A finding's location is one unbroken path, which breaks at any character rather than run past a narrow window. */
 #server-issues-list li { overflow-wrap: anywhere; }
-dialog { max-width: 34rem; font: inherit; }
+dialog { box-sizing: border-box; width: min(34rem, calc(100vw - 2 * var(--cedar-space-4))); max-width: 34rem; font: inherit; }
 dialog h2 { display: flex; align-items: center; gap: var(--cedar-space-2); margin: 0 0 var(--cedar-space-4); color: var(--cedar-text-title); font-size: var(--cedar-font-size-artifact-title); font-weight: var(--cedar-font-weight-medium); line-height: var(--cedar-line-height-heading); }
 #version-icon, #version-icon svg { display: block; flex: none; width: var(--cedar-icon-size-default); height: var(--cedar-icon-size-default); }
-dialog form { display: flex; justify-content: flex-end; gap: var(--cedar-space-3); }
+dialog form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--cedar-space-3); }
 /* Discarding changes stands apart from the two choices that keep them. */
 dialog form button[value=discard] { margin-inline-end: auto; }
 

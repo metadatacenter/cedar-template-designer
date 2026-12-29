@@ -52,9 +52,10 @@ export default defineConfig({
   ],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
+  // A retry must not hide an unreliable case.
   retries: 0,
-  // Fail on the first failure in CI; a retry must not hide an unreliable case.
-  maxFailures: process.env.CI ? 1 : 0,
+  // Every case runs, in CI too, so one run shows everything that is broken.
+  maxFailures: 0,
   use: {
     browserName: "chromium",
     trace: process.env.CEDAR_TEST_TRACE === "on" ? "retain-on-failure" : "off",

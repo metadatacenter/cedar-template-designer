@@ -65,7 +65,9 @@ test('retained container pages cannot bypass a clean real CED projection',async(
 
 test('a real imported field language defect stays blocked before any network write',async({page})=>{
   const source=artifact('template');source.properties.Value.items['@context']['@language']='a b';
-  expect((await oracle.validate(source,'template')).canSave).toBe(false);
+  // The schema takes any text here. The server refuses the document because its reader does.
+  const verdict=await validatePayload(source,'template');
+  expect(verdict.canSave).toBe(false);expect(verdict.readable,verdict.readerError).toBe(false);
   const state=await host(page,'template','edit',true,{designerBundle:BUNDLE,loadedArtifact:source,item:ITEM,validatePayload});
   await expect(page.locator('#save')).toBeDisabled();
   expect(state.writes).toHaveLength(0);

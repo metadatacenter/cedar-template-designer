@@ -141,10 +141,9 @@ test('a create whose check is refused for the session offers Sign in again', asy
   await expect(page.locator('#message')).toHaveText(text('en', 'Error.SessionExpired'));
   await expect(page.locator('#sign-in-again')).toBeVisible();await expect(page.locator('#check-save')).toBeVisible();
   await expect(page.locator('#save')).toBeDisabled();
-  await page.locator('#sign-in-again').click();
-  expect(await page.evaluate(() => window.signInCalls)).toBe(1);
+  // Signing in happens in a window of its own, so the refused work stays, and the check then repeats itself.
   await page.unroute(`**/api/templates/${id.split('/').pop()}`, refuse);
-  await page.locator('#check-save').click();
+  await page.locator('#sign-in-again').click();
   await expect(page.locator('#message')).toHaveText(text('en', 'Message.ChangesKept'));
   await expect(page.locator('#sign-in-again')).toBeHidden();
   expect(state.writes).toHaveLength(0);

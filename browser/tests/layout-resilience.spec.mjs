@@ -36,9 +36,21 @@ for (const [state, reach] of Object.entries(states))
       if (name === 'reflow' || name === 'resize') request.overlays = OVERLAYS;
       if (name === 'indicators') request.selected = [];
       const {measured} = await check(page, expect, request);
-      // A check that measured nothing would pass whatever the page drew. Every state shows text and the
-      // Workspace return, which takes the keyboard's focus.
       if (['reflow', 'resize', 'spacing'].includes(name)) expect(measured.texts, 'texts measured').toBeGreaterThan(0);
+      if (name === 'indicators' && state === 'saving') {
+        // The host locks navigation and editing only while a write is pending.
+        await expect(page.locator('#back')).toBeDisabled();
+        await expect(page.locator('#save')).toBeDisabled();
+        await expect(page.locator('#editor > *')).toHaveJSProperty('inert', true);
+        expect(measured.focus).toBe(0);
+        await after();
+        await expect(page.locator('#state')).toHaveText('Saved');
+        await expect(page.locator('#back')).toBeEnabled();
+        await expect(page.locator('#editor > *')).toHaveJSProperty('inert', false);
+        const saved = await check(page, expect, {...request, state: 'saved'});
+        expect(saved.measured.focus, 'focus indicators after saving').toBeGreaterThan(0);
+        return;
+      }
       if (name === 'indicators') expect(measured.focus, 'focus indicators measured').toBeGreaterThan(0);
       if (typeof after === 'function') await after();
     });

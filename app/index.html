@@ -26,7 +26,7 @@
   <header>
     <div id="header-lead">
       <button id="back" type="button"><span id="back-icon" aria-hidden="true"></span><span data-i18n="Header.Workspace">Workspace</span></button>
-      <strong id="title"></strong>
+      <h1 id="title"></h1>
     </div>
     <div id="header-actions">
       <span id="state" class="cedar-save-state" role="status"></span>
@@ -45,11 +45,11 @@
     </details>
   </div>
   <main id="editor"></main>
-  <dialog id="version-dialog" aria-labelledby="version-title">
+  <dialog id="version-dialog" aria-labelledby="version-title" aria-describedby="version-message version-explanation">
     <h2 id="version-title"><span id="version-icon" aria-hidden="true"></span><span data-i18n="Version.Title">Create a new template version?</span></h2>
     <p id="version-message"></p>
     <p id="version-explanation" data-i18n="Version.Explanation">The existing template will be published and your changes saved as a new draft. Existing metadata stays with the original template.</p>
-    <form method="dialog"><button class="cedar-secondary-action" value="discard" data-i18n="Version.Discard">Discard changes</button><button class="cedar-secondary-action" value="cancel" data-i18n="Version.KeepEditing">Keep editing</button><button class="cedar-secondary-action" value="confirm" data-i18n="Version.CreateDraft">Create new draft</button></form>
+    <form method="dialog"><button class="cedar-secondary-action" value="discard" data-i18n="Version.Discard">Discard changes</button><button class="cedar-secondary-action" value="cancel" autofocus data-i18n="Version.KeepEditing">Keep editing</button><button class="cedar-secondary-action" value="confirm" data-i18n="Version.CreateDraft">Create new draft</button></form>
   </dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
     <h2 id="confirm-title"></h2>

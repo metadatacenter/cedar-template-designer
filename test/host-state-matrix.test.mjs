@@ -247,11 +247,14 @@ const draftOf = (body, id, extra = {}) => stored(body, {'@id': id, 'pav:version'
   'pav:previousVersion': SOURCE, 'pav:createdOn': 'now', 'pav:createdBy': 'author', ...extra});
 for (const later of [false, true]) test(`a lost new version that committed adopts its draft, later edits=${later}`, () => {
   // The server drops a DOI the definition carried. The draft has none of its own.
-  const doi = {'https://datacite.com/doi': {'@value': 'doi:10.1/x'}};
-  const {state, designer, id, body} = lost('version', 0, body => ({...body, _annotations: doi}));
+  const doi = {'https://datacite.com/doi': {'@id': 'https://doi.org/10.1/x'}};
+  const {state, designer, id, body} = lost('version', 0, body => ({
+    ...body, '@context': {...body['@context'], _annotations: '@nest'}, _annotations: doi,
+  }));
   if (later) designer.currentArtifact = {...designer.currentArtifact, 'schema:name': 'Later'};
   const created = {data: draftOf(body, id), etag: '"draft"'};
   delete created.data._annotations;
+  delete created.data['@context']._annotations;
   assert.equal(settle(state, {created, writable: true}), 'committed');
   assert.equal(state.stored['@id'], id); assert.equal(state.etag, '"draft"'); assert.equal(state.reloadRequired, false);
   assert.equal(state.dirty(designer), later);
@@ -513,6 +516,25 @@ test('designer issues that are not objects are left out of the report', () => {
 test('only a 403 under its own key is the owner-only refusal', () => {
   assert.equal(ownerOnlyRefusal({status: 403, data: {errorKey: 'versioningOnlyByOwner'}}), true);
   assert.equal(ownerOnlyRefusal({status: 400, data: {errorKey: 'versioningOnlyByOwner'}}), false);
+});
+test('legacy annotations acquire nesting on save without dirtying the opening projection', () => {
+  const {state, designer} = setup();
+  const artifact = documentAt(1);
+  const child = artifact.properties.Child.items;
+  child['@context'] = {ext: 'https://example.org/'};
+  child._annotations = {'urn:note': {'@value': 'keep'}};
+  const projection = structuredClone(artifact);
+  projection.properties.Child.items['@context']._annotations = '@nest';
+  artifact.properties.Child.items.legacy = 'stored only';
+  const superseded = [{location: '/properties/Child/items/@context/_annotations', code: 'annotationNest', value: '@nest'}];
+  state.loaded({artifact, projection, etag: '"one"', writable: true, superseded});
+  designer.currentArtifact = structuredClone(projection);
+  assert.equal(state.dirty(designer), false);
+  designer.currentArtifact['schema:name'] = 'Changed';
+  const saved = state.beginSave(designer).artifact;
+  assert.deepEqual(saved.properties.Child.items, {...child, '@context': {...child['@context'], _annotations: '@nest'}});
+  assert.equal(saved['schema:name'], 'Changed');
+  assert.equal(child['@context']._annotations, undefined);
 });
 test('a designer report lists only well-formed superseded shapes', () => {
   const shape = {location: '/properties/Old', code: 'legacy'};

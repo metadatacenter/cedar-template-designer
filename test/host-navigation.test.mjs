@@ -607,7 +607,7 @@ test('a new version whose answer is lost sends nothing more until Check whether 
   h.designer.currentArtifact = { ...h.repository.get('template-id').data, 'schema:name': 'Study, revised' };
   h.faults.push({ refused: new core.BackendError(500) });
   await saveNewVersion(h);
-  assert.match(h.node('message').textContent, /^Your last save got no reply, so the Designer cannot tell whether it was stored/);
+  assert.match(h.node('message').textContent, /^The server answered your last save with an error \(500\), so the Designer cannot tell whether it was stored/);
   assert.deepEqual(shown(h), ['check-save']);
   const before = h.requests.length;
   await h.save();
@@ -975,4 +975,31 @@ test('a create whose check finds it stored where the person may no longer edit i
   assert.equal(h.node('message').dataset.tone, 'error');
   assert.deepEqual(shown(h), ['check-save']);
   assert.equal(h.node('save').disabled, true);
+});
+
+test('an update whose check hits 401 reports session expiry and offers Sign in again', async () => {
+  const h = await host(true, ['en-US'], true, null, true);
+  h.designer.currentArtifact = { ...h.repository.get('template-id').data, 'schema:name': 'Study, revised' };
+  h.faults.push({ refused: new core.BackendError(0) });
+  await h.save();
+  assert.deepEqual(shown(h), ['check-save', 'reload']);
+  h.repository.set('template-id', new core.BackendError(401));
+  await h.check();
+  assert.equal(h.node('message').textContent, i18n.t('Error.SessionExpired'));
+  assert.equal(h.node('message').dataset.tone, 'error');
+  assert.deepEqual(shown(h), ['check-save', 'sign-in-again', 'reload']);
+  assert.equal(h.node('save').disabled, true);
+});
+
+test('Back is disabled during save and document.title reflects the artifact name', async () => {
+  const h = await host(true, ['en-US'], true);
+  assert.equal(h.node('back').disabled, false);
+  h.designer.currentArtifact = { '@id': 'template-id', 'schema:name': 'Cohort Study' };
+  h.change();
+  assert.equal(h.document.title, `Cohort Study – ${i18n.t('Page.Titles.template')}`);
+  const saving = h.save();
+  assert.equal(h.node('back').disabled, true);
+  h.resolveSave({ data: { '@id': 'template-id' }, etag: '"2"' });
+  await saving;
+  assert.equal(h.node('back').disabled, false);
 });

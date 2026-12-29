@@ -157,7 +157,7 @@ async function openPreferences(page) {
   return dialog;
 }
 const emailType = dialog => dialog.getByRole('group', {name: 'Visible field types'}).getByRole('checkbox', {name: 'Email', exact: true});
-const requiredOption = dialog => dialog.getByRole('checkbox', {name: /Show "Required" checkbox/});
+const requiredOption = dialog => dialog.getByRole('checkbox', {name: /Show "Requirement" list/});
 
 test('the real designer: what the author chooses in its dialog is there after a reload', async ({page}) => {
   test.skip(!DESIGNER_HAS_PREFERENCES, 'The installed designer predates the preferences interface.');
@@ -171,6 +171,8 @@ test('the real designer: what the author chooses in its dialog is there after a 
   const dialog = await openPreferences(page);
   await expect(emailType(dialog)).toBeChecked();
   await emailType(dialog).uncheck();
+  // Prove the second change is independent. uncheck() also succeeds on an already clear box.
+  await expect(requiredOption(dialog)).toBeChecked();
   await requiredOption(dialog).uncheck();
   await expect.poll(async () => JSON.parse(await stored(page) ?? 'null'))
     .toMatchObject({hiddenFieldTypes: ['email'], showRequired: false, fieldSelectionStyle: 'inline'});
@@ -182,8 +184,8 @@ test('the real designer: what the author chooses in its dialog is there after a 
   await expect(page.locator('#state')).toHaveText(text('en', 'State.Unmodified'));
   expect(await real.evaluate(element => element.preferences)).toMatchObject({hiddenFieldTypes: ['email'], showRequired: false});
   const restored = await openPreferences(page);
-  await expect(emailType(restored)).not.toBeChecked();
-  await expect(requiredOption(restored)).not.toBeChecked();
+  await expect(emailType(restored)).toBeChecked({checked: false});
+  await expect(requiredOption(restored)).toBeChecked({checked: false});
   await expect(restored.getByRole('checkbox', {name: /Show "Allow multiple" checkbox/})).toBeChecked();
   expect(errors).toEqual([]);
 });

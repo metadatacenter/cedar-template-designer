@@ -4,7 +4,7 @@
 // an answer that is not the requested published revision must never stand in for it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BackendError, RevisionMismatchError, isRequestedRevision, useDeploymentApi, valueConstraintDesignerConfig,
+import { BackendError, RevisionMismatchError, canCreateDraft, isRequestedRevision, parentFolderId, useDeploymentApi, valueConstraintDesignerConfig,
   valueConstraintSource } from '../app/scripts/host-core.mjs';
 import { t } from '../app/scripts/i18n.mjs';
 
@@ -259,4 +259,24 @@ test("CEVCD's reference search asks the server for coded value constraints only"
   assert.equal(params.get('datatype'), 'iri');
   assert.equal(params.get('q'), 'dis');
   assert.equal(params.get('resource_types'), 'value-constraint');
+});
+
+test('canCreateDraft requires createDraft action on a published artifact and parentFolderId reads pathInfo', () => {
+  const published = { '@id': v1, 'bibo:status': 'bibo:published' };
+  const draft = { '@id': v2, 'bibo:status': 'bibo:draft' };
+  assert.equal(canCreateDraft({ currentUserPermissions: { capabilities: ['readResource'], availableActions: ['createDraft'] } }, published), true);
+  assert.equal(canCreateDraft({ currentUserPermissions: { capabilities: ['readResource'], availableActions: [] } }, published), false);
+  assert.equal(canCreateDraft({ currentUserPermissions: { capabilities: ['readResource'] } }, published), false);
+  assert.equal(canCreateDraft({ currentUserPermissions: { capabilities: ['readResource'], availableActions: ['createDraft'] } }, draft), false);
+  assert.equal(
+    parentFolderId({
+      pathInfo: [
+        { '@id': 'https://repo.example/folders/root' },
+        { '@id': 'https://repo.example/folders/subfolder' },
+        { '@id': v1 },
+      ],
+    }, v1),
+    'https://repo.example/folders/subfolder',
+  );
+  assert.equal(parentFolderId({}, v1), null);
 });

@@ -1,7 +1,7 @@
 import {saveArtifact} from './helpers/validation.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BackendError, DesignerCoordinator, routeFor, nextDraftVersion, workspaceReturn, canEdit, createBackend, storageArtifact, childSource, valueConstraintSource, valueConstraintDesignerConfig, useDeploymentApi, openingMessage, saveMessage } from '../app/scripts/host-core.mjs';
+import { BackendError, DesignerCoordinator, routeFor, nextDraftVersion, dropsValueConstraintBinding, workspaceReturn, canEdit, createBackend, storageArtifact, childSource, valueConstraintSource, valueConstraintDesignerConfig, useDeploymentApi, openingMessage, saveMessage } from '../app/scripts/host-core.mjs';
 import { t } from '../app/scripts/i18n.mjs';
 const base = 'https://resource.example';
 // A create or new version mints its identity on the deployment's base.
@@ -267,7 +267,14 @@ test('value-constraint routes, nextDraftVersion, valueConstraintSource, and deta
     id: '11111111-1111-4111-8111-111111111111',
   });
   assert.equal(nextDraftVersion('1.2.3'), '1.2.4');
+  assert.equal(nextDraftVersion('1.2.3', ['1.2.3', '1.2.4', '1.2.5']), '1.2.6');
   assert.equal(nextDraftVersion(null), '0.0.2');
+
+  const vcRef = { '@id': 'https://repo.example/value-constraints/11111111-1111-4111-8111-111111111111', version: '1.0.0' };
+  const twoBound = { properties: { FieldA: { _valueConstraintRef: vcRef }, FieldB: { _valueConstraintRef: vcRef } } };
+  const oneDetached = { properties: { FieldA: {}, FieldB: { _valueConstraintRef: vcRef } } };
+  assert.equal(dropsValueConstraintBinding(twoBound, twoBound), false);
+  assert.equal(dropsValueConstraintBinding(twoBound, oneDetached), true);
 
   const vcId = 'https://repo.example/value-constraints/11111111-1111-4111-8111-111111111111';
   const calls = [];
@@ -347,6 +354,39 @@ test('valueConstraintDesignerConfig routes reference search, saved vs unsaved ex
   });
   assert.equal(fetchCalls.length, 1);
   assert.equal(fetchCalls[0].url, 'https://terminology.example/value-constraints/expand');
+
+  // Unsaved draft containing a reference resolves referenced rules and forwards AbortSignal.
+  const controller = new AbortController();
+  const refDoc = {
+    '@id': v1,
+    'pav:version': '1.0.0',
+    'bibo:status': 'bibo:published',
+    _valueConstraints: { values: [{ type: 'class', uri: 'http://example.org/C1' }], includeInactive: false },
+  };
+  const refReq = async (url, opts) => {
+    if (url.includes('exact_version=1.0.0')) {
+      assert.equal(opts?.signal, controller.signal);
+      return { data: refDoc };
+    }
+    return { data: {} };
+  };
+  let postedBody = null;
+  let postedSignal = null;
+  const refFetch = async (_url, init) => {
+    postedBody = JSON.parse(init.body);
+    postedSignal = init.signal;
+    return { ok: true, status: 200, text: async () => JSON.stringify({ status: 'complete', total: 1, totalCapped: false, offset: 0, limit: 50, members: [], diagnostics: [] }) };
+  };
+  const refCfg = valueConstraintDesignerConfig(refReq, base, 'https://terminology.example/', refFetch);
+  await refCfg.expandValueConstraint(
+    { valueConstraints: { values: [{ type: 'reference', id: v1, version: '1.0.0' }] }, unsavedChanges: true, limit: 50, offset: 0, activeOnly: false },
+    controller.signal,
+  );
+  assert.equal(postedSignal, controller.signal);
+  assert.deepEqual(postedBody.valueConstraints.values[0].resolved, {
+    values: [{ type: 'class', uri: 'http://example.org/C1' }],
+    includeInactive: false,
+  });
 
   await cfg.diffValueConstraints(v2, v1, 'hu');
   assert.ok(reqCalls[2].includes('/value-constraints/22222222-2222-4222-8222-222222222222/diff?against=value-constraints%2F11111111-1111-4111-8111-111111111111&lang=hu'));
