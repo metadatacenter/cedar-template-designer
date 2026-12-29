@@ -80,3 +80,11 @@ dialog form button[value=discard] { margin-inline-end: auto; }
 #back-icon, #back-icon svg { display: block; width: var(--cedar-icon-size-default); height: var(--cedar-icon-size-default); }
 
 #notices > button { margin: 0 var(--cedar-space-4) var(--cedar-space-2); }
+
+/* A window too short for a fixed header above a scrolling designer (such as 400% zoom) scrolls
+   the whole page so the header moves out of the way instead of squeezing the canvas to a slit. */
+@media (max-height: 360px) {
+  body { height: auto; min-height: 100dvh; }
+  #editor { flex: 1 0 auto; overflow: visible; }
+  cedar-embeddable-designer { height: auto; }
+}

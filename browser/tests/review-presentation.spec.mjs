@@ -50,3 +50,25 @@ test.describe('touch validation feedback', () => {
     await page.screenshot({path: info.outputPath('touch-save-failure.png')});
   });
 });
+
+for (const kind of ['template', 'element', 'field']) {
+  test(`short 400%-zoom viewport scrolls the whole page for ${kind} authoring`, async ({page}) => {
+    await page.setViewportSize({width: 360, height: 180});
+    const loaded = kind === 'template' ? artifact() : undefined;
+    await host(page, kind, kind === 'template' ? 'edit' : 'create', true, {
+      shared: true,
+      language: 'en',
+      ...(loaded ? {item, loadedArtifact: loaded} : {}),
+    });
+    const metrics = await page.evaluate(() => ({
+      scrollHeight: document.documentElement.scrollHeight,
+      clientHeight: document.documentElement.clientHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+      editorHeight: Math.round(document.querySelector('#editor')?.getBoundingClientRect().height ?? 0),
+    }));
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    expect(metrics.editorHeight).toBeGreaterThan(100);
+  });
+}
