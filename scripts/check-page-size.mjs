@@ -60,7 +60,10 @@ export async function pageSize(root) {
   // 2026-12-28: aligned CED/CEE/CEVCD/CMTL dev packages (BCP-47 @context/@language meta-schemas and
   // recent editor fixes) measure 4,234,263 raw / 961,373 gzip initial and 4,502,885 raw / 1,102,448 gzip
   // total; raise raw ceilings to 4,260,000 / 4,530,000 while keeping both gzip limits fixed.
-  const limits = shared ? { initial: [4260000, 1050000], total: [4530000, 1150000] }
+  // 2026-12-29: YAML key cleanup in cedar-model-typescript-library and CEE/CEVCD accessibility fixes
+  // measure 4,263,294 raw / 965,135 gzip initial; raise raw ceilings to 4,290,000 / 4,560,000 while
+  // keeping both gzip limits fixed.
+  const limits = shared ? { initial: [4290000, 1050000], total: [4560000, 1150000] }
     : { initial: [5200000, 1300000], total: [5350000, 1400000] };
   for (const phase of ['initial', 'total']) {
     const [bytes, gzip] = limits[phase];
