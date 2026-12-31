@@ -7,10 +7,10 @@ const item = '5f0d8c3e-2b7a-4c1e-9d6f-3a8b7c2e1f40';
 function artifact(withElement = false) {
   let template = CedarBuilders.templateBuilder().withSchemaName('Study').withDescription('Study schema').build();
   const field = CedarBuilders.textFieldBuilder().withSchemaName('Value').withDescription('Value schema').build();
-  template = template.withChild(field, field.createDeploymentBuilder('Value').build());
+  template = template.withChild(field, field.createDeploymentBuilder('Value').withIri('urn:test:value').build());
   if (withElement) {
     const element = CedarBuilders.templateElementBuilder().withSchemaName('Section').withDescription('Section schema').build();
-    template = template.withChild(element, element.createDeploymentBuilder('Section').build());
+    template = template.withChild(element, element.createDeploymentBuilder('Section').withIri('urn:test:section').build());
   }
   const value = CedarWriters.json().getStrict().getWriterForArtifact(template).getAsJsonNode(template);
   value['@id'] = `https://repo.designer.test/templates/${item}`;

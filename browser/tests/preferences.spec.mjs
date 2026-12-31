@@ -143,7 +143,7 @@ const ITEM = '5f0d8c3e-2b7a-4c1e-9d6f-3a8b7c2e1f40';
 function storedTemplate() {
   let value = CedarBuilders.templateBuilder().withSchemaName('Study').withDescription('Study schema').build();
   const child = CedarBuilders.textFieldBuilder().withSchemaName('Value').withDescription('Value schema').build();
-  value = value.withChild(child, child.createDeploymentBuilder('Value').build());
+  value = value.withChild(child, child.createDeploymentBuilder('Value').withIri('urn:test:value').build());
   const source = CedarWriters.json().getStrict().getWriterForArtifact(value).getAsJsonNode(value);
   source['@id'] = `https://repo.designer.test/templates/${ITEM}`;
   return source;

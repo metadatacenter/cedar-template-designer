@@ -16,7 +16,7 @@ function artifact(kind) {
   let value=builder.withSchemaName('Study').withDescription('Study schema').build();
   if(kind!=='field') {
     const child=CedarBuilders.textFieldBuilder().withSchemaName('Value').withDescription('Value schema').build();
-    value=value.withChild(child,child.createDeploymentBuilder('Value').withMultiInstance(true).withMinItems(0).withMaxItems(5).build());
+    value=value.withChild(child,child.createDeploymentBuilder('Value').withIri('urn:test:value').withMultiInstance(true).withMinItems(0).withMaxItems(5).build());
   }
   const source=CedarWriters.json().getStrict().getWriterForArtifact(value).getAsJsonNode(value);
   source['@id']=`https://repo.designer.test/${kind==='template'?'templates':kind==='element'?'template-elements':'template-fields'}/${ITEM}`;
