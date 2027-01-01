@@ -38,7 +38,7 @@
     "@angular/material": "22.3.5",
     "@angular/platform-browser": "22.3.4",
     "@ngx-translate/core": "18.2.0",
-    "@org.metadatacenter/cedar-design-tokens": "0.1.0-dev.20261230.4ac7b5f2",
+    "@org.metadatacenter/cedar-design-tokens": "0.1.0-dev.20261231.736698f5",
     "chokidar": "^6.0.0",
     "esbuild": "0.28.2",
     "jsonld": "9.0.0",
@@ -49,10 +49,10 @@
     "zone.js": "0.16.4"
   },
   "dependencies": {
-    "cedar-embeddable-designer": "npm:@org.metadatacenter/cedar-embeddable-designer@1.0.16-dev.20261231.c8e1fbb7",
-    "cedar-embeddable-editor": "npm:@org.metadatacenter/cedar-embeddable-editor@2.0.55-dev.20261231.145384c",
-    "cedar-embeddable-value-constraint-designer": "npm:@org.metadatacenter/cedar-embeddable-value-constraint-designer@1.0.5-dev.20261231.af89b85e",
-    "cedar-model-typescript-library": "npm:@org.metadatacenter/cedar-model-typescript-library@1.0.43-dev.20261231.a28a56b",
+    "cedar-embeddable-designer": "npm:@org.metadatacenter/cedar-embeddable-designer@1.0.16-dev.20261231.b9d14e47",
+    "cedar-embeddable-editor": "npm:@org.metadatacenter/cedar-embeddable-editor@2.0.55-dev.20261231.c699409",
+    "cedar-embeddable-value-constraint-designer": "npm:@org.metadatacenter/cedar-embeddable-value-constraint-designer@1.0.5-dev.20261231.3b04bde5",
+    "cedar-model-typescript-library": "npm:@org.metadatacenter/cedar-model-typescript-library@1.0.43-dev.20261231.34dd50f",
     "keycloak-js": "26.2.5"
   },
   "engines": {
