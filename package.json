@@ -50,9 +50,9 @@
   },
   "dependencies": {
     "cedar-embeddable-designer": "npm:@org.metadatacenter/cedar-embeddable-designer@1.0.16-dev.20261231.b9d14e47",
-    "cedar-embeddable-editor": "npm:@org.metadatacenter/cedar-embeddable-editor@2.0.55-dev.20261231.c699409",
+    "cedar-embeddable-editor": "npm:@org.metadatacenter/cedar-embeddable-editor@2.0.55-dev.20261231.7f6a783",
     "cedar-embeddable-value-constraint-designer": "npm:@org.metadatacenter/cedar-embeddable-value-constraint-designer@1.0.5-dev.20261231.3b04bde5",
-    "cedar-model-typescript-library": "npm:@org.metadatacenter/cedar-model-typescript-library@1.0.43-dev.20261231.34dd50f",
+    "cedar-model-typescript-library": "npm:@org.metadatacenter/cedar-model-typescript-library@1.0.43-dev.20270101.bb2ccb2",
     "keycloak-js": "26.2.5"
   },
   "engines": {
