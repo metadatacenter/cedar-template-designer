@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import { resolve, relative } from 'node:path';
+import { resolve, relative, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { build, transform } from 'esbuild';
 import ts from 'typescript';
@@ -99,6 +99,36 @@ export async function splitTerminology(source) {
   return { file, bytes, loader };
 }
 
+// Angular can inline the same stylesheet in several component definitions in one linked
+// chunk. Share only identical, static CSS strings. Each definition keeps its own ordered
+// styles array, so Angular still applies scoping and encapsulation for each component.
+export function shareComponentStyles(source) {
+  if (source.includes('cedarSharedStyles')) return source;
+  const module = ts.createSourceFile('chunk.js', source, ts.ScriptTarget.Latest);
+  const literals = new Map();
+  function visit(node) {
+    if (ts.isPropertyAssignment(node) && node.name.text === 'styles' && ts.isArrayLiteralExpression(node.initializer)) {
+      for (const item of node.initializer.elements) {
+        if (!ts.isStringLiteralLike(item) || item.text.length < 1024) continue;
+        const literal = item.getText(module);
+        if (!literals.has(literal)) literals.set(literal, []);
+        literals.get(literal).push(item);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(module);
+  const shared = [...literals].filter(([, uses]) => uses.length > 1);
+  if (!shared.length) return source;
+  const edits = shared.flatMap(([, uses], index) => uses.map(item => ({
+    start: item.getStart(module), end: item.end, index,
+  })));
+  for (const { start, end, index } of edits.sort((a, b) => b.start - a.start)) {
+    source = source.slice(0, start) + `cedarSharedStyles[${index}]` + source.slice(end);
+  }
+  return `const cedarSharedStyles=[${shared.map(([literal]) => literal).join(',')}];\n${source}`;
+}
+
 export async function sharedEditors(root, names) {
   const { inputs, runtimes } = await integrationInputs(root, names);
   const tooling = await Promise.all(['package-lock.json', 'angular.json', 'tsconfig.json', 'src/editors.ts', 'src/integration.d.ts', 'scripts/shared-editors.mjs'].map(path => readFile(resolve(root, path))));
@@ -143,6 +173,10 @@ export async function sharedEditors(root, names) {
     plugins: [{ name: 'editor-assets', setup(build) {
       build.onLoad({ filter: /\.js$/ }, args => args.path === path
         ? { contents: terminology.loader, resolveDir: resolve(directory, 'browser') } : undefined);
+      build.onLoad({ filter: /\/chunk-[\w-]+\.js$/ }, async args => {
+        if (dirname(args.path) !== resolve(directory, 'browser')) return;
+        return { contents: shareComponentStyles(await readFile(args.path, 'utf8')), resolveDir: dirname(args.path) };
+      });
       build.onResolve({ filter: /^(jsonld|n3)$/ }, args => {
         if (!processors[args.path]) throw new Error(`Missing deferred processor: ${args.path}`);
         return { path: `./${processors[args.path]}`, external: true };

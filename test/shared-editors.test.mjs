@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { integrationInputs, sha256, splitTerminology } from '../scripts/shared-editors.mjs';
+import { integrationInputs, sha256, shareComponentStyles, splitTerminology } from '../scripts/shared-editors.mjs';
 import { modelRuntimeSha256 } from '../scripts/model-runtime.mjs';
 
 test('the terminology asset receives the linked runtime bindings, including aliases, in order', async () => {
@@ -15,6 +15,24 @@ test('the terminology asset receives the linked runtime bindings, including alia
   assert.doesNotMatch(bytes.toString(), /runtime\.js|translation\.js/);
   await assert.rejects(splitTerminology('import app from "./runtime.js"; app();'), /named imports/);
   await assert.rejects(splitTerminology('import {x} from "./runtime.js";'), /Missing/);
+});
+
+test('linked components share repeated CSS without changing style values, order or array identity', async () => {
+  const css = '.title{color:red}'.repeat(80);
+  const other = '.body{color:blue}'.repeat(80);
+  const source = `export const a = {styles:["first", "${css}", "${other}"]};
+    export const b = {styles:["${other}", "${css}", "last"]};
+    export const metadata = {labels:["${css}"]};`;
+  const result = shareComponentStyles(source);
+  assert.ok(result.length < source.length - css.length);
+  const {a, b, metadata} = await import('data:text/javascript,' + encodeURIComponent(result));
+  assert.deepEqual(a.styles, ['first', css, other]);
+  assert.deepEqual(b.styles, [other, css, 'last']);
+  assert.notEqual(a.styles, b.styles);
+  assert.deepEqual(metadata.labels, [css]);
+  const single = `export const a = {styles:["${css}"], labels:["${css}"]};`;
+  assert.equal(shareComponentStyles(single), single);
+  assert.equal(shareComponentStyles(result), result);
 });
 
 async function fixture(t) {
