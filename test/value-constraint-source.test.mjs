@@ -233,6 +233,17 @@ test('the datatype a search result carries reaches CED and CEVCD, and its absenc
   assert.equal('datatype' in found[2], false);
 });
 
+test('each result carries its own known rule kinds in filter order without further reads', async () => {
+  const resources = [
+    { ...historyRow(v1, '1.0.0', 'bibo:published'), datatype: 'iri', ruleKinds: ['branch', 'future', 'enumerated', 'branch'] },
+    { ...historyRow(v2, '2.0.0', 'bibo:published'), datatype: 'iri' },
+  ];
+  const { urls, request } = backend(() => ({ totalCount: resources.length, resources }));
+  const page = await valueConstraintSource(request, base).search('', { signal, ruleKinds: ['branch'] });
+  assert.deepEqual(page.results.map(row => row.ruleKinds), [['enumerated', 'branch'], undefined]);
+  assert.equal(urls.length, 1);
+});
+
 test('a search forwards the datatypes it names to the server and omits the filter otherwise', async () => {
   const { urls, request } = backend(() => ({ totalCount: 0, resources: [] }));
   const source = valueConstraintSource(request, base);
@@ -250,6 +261,53 @@ test('a search forwards the datatypes it names to the server and omits the filte
     assert.equal(params.get('resource_types'), 'value-constraint');
     assert.equal(params.get('publication_status'), 'bibo:published');
   }
+});
+
+test('the constraint filter reads the accessible category tree on demand and omits its internal root', async () => {
+  const node = (id, name, children = []) => ({ '@id': id, 'schema:name': name, children });
+  const tree = node('root', 'CEDAR', [node('lab', 'Laboratory', [node('samples', 'Specimens')])]);
+  const source = valueConstraintSource(async (url, options) => {
+    assert.equal(options.signal, signal);
+    assert.equal(url, base + '/categories/tree');
+    return { data: tree };
+  }, base);
+  assert.deepEqual(await source.categoryTree({ signal }), [
+    { id: 'lab', name: 'Laboratory', children: [{ id: 'samples', name: 'Specimens', children: [] }] },
+  ]);
+  for (const invalid of [null, {}, node('root', 'Root', [null]), node('root', 'Root', [node('root', 'Duplicate')])]) {
+    await assert.rejects(valueConstraintSource(backend(() => invalid).request, base).categoryTree({ signal }),
+      { message: t('Error.InvalidCategories') });
+  }
+});
+
+test('search combines categories and rule kinds with the name and compatible datatypes on every page', async () => {
+  const { urls, request } = backend(() => ({ totalCount: 2, resources: [historyRow(v1, '1.0.0', 'bibo:published')] }));
+  const source = valueConstraintSource(request, base);
+  assert.deepEqual(source.ruleKinds, ['enumerated', 'branch', 'ontology', 'reference', 'intersection']);
+  const ids = ['https://repo.example/categories/lab', 'https://repo.example/categories/specimen'];
+  const filters = { signal, category: { ids, match: 'all' }, ruleKinds: ['branch', 'ontology'], datatypes: ['iri'] };
+  const { nextCursor } = await source.search('cell', filters);
+  await source.search('cell', { ...filters, cursor: nextCursor });
+  for (const [index, url] of urls.entries()) {
+    const params = new URL(url).searchParams;
+    assert.equal(params.get('offset'), String(index));
+    assert.equal(params.get('q'), 'cell');
+    assert.equal(params.get('datatype'), 'iri');
+    assert.equal(params.get('category_id'), ids.join(','));
+    assert.equal(params.get('category_match'), 'all');
+    assert.equal(params.get('rule_kind'), 'branch,ontology');
+    assert.equal(params.get('publication_status'), 'bibo:published');
+  }
+  await source.search('', { signal, category: { ids, match: 'any' } });
+  assert.equal(new URL(urls.at(-1)).searchParams.get('category_match'), 'any');
+  await source.search('', { signal, category: { ids: ids.slice(0, 1) }, datatypes: ['xsd:int', 'xsd:decimal'] });
+  const numeric = new URL(urls.at(-1)).searchParams;
+  assert.equal(numeric.get('category_id'), ids[0]);
+  assert.equal(numeric.has('category_match'), false);
+  assert.equal(numeric.get('datatype'), 'xsd:int,xsd:decimal');
+  assert.equal(numeric.has('rule_kind'), false);
+  await source.search('', { signal });
+  assert.equal(new URL(urls.at(-1)).searchParams.has('category_id'), false);
 });
 
 test("CEVCD's reference search asks the server for coded value constraints only", async () => {

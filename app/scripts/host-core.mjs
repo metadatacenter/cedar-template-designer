@@ -285,8 +285,26 @@ function historyRows(data) {
 }
 
 export function valueConstraintSource(request, base, { open } = {}) {
+  const supportedRuleKinds = ['enumerated', 'branch', 'ontology', 'reference', 'intersection'];
   return {
-    async search(query, { signal, cursor = '0', datatypes } = {}) {
+    ruleKinds: supportedRuleKinds,
+    async categoryTree({ signal } = {}) {
+      const { data } = await request(`${base}/categories/tree`, { signal });
+      const seen = new Set();
+      function category(node) {
+        const id = node?.['@id'];
+        const name = node?.['schema:name'];
+        if (typeof id !== 'string' || TextPolicy.isBlank(id) || id.includes(',') || seen.has(id) ||
+            typeof name !== 'string' || TextPolicy.isBlank(name) || !Array.isArray(node.children)) {
+          throw new Error(t('Error.InvalidCategories'));
+        }
+        seen.add(id);
+        return { id, name, children: node.children.map(category) };
+      }
+      // As in Workspace, the internal root groups the categories and cannot itself be chosen.
+      return category(data).children;
+    },
+    async search(query, { signal, cursor = '0', datatypes, category, ruleKinds } = {}) {
       const offset = Number(cursor);
       if (!Number.isSafeInteger(offset) || offset < 0) throw new Error(t('Error.InvalidSearchCursor'));
       const params = new URLSearchParams({
@@ -298,6 +316,11 @@ export function valueConstraintSource(request, base, { open } = {}) {
       });
       // The resource server matches any of the listed datatypes; an unfiltered search omits the parameter.
       if (Array.isArray(datatypes) && datatypes.length > 0) params.set('datatype', datatypes.join(','));
+      if (category?.ids.length) {
+        params.set('category_id', category.ids.join(','));
+        if (category.ids.length > 1) params.set('category_match', category.match);
+      }
+      if (ruleKinds?.length) params.set('rule_kind', ruleKinds.join(','));
       const { data } = await request(`${base}/search?${params}`, { signal });
       const rows = data?.resources;
       if (!Array.isArray(rows) || !Number.isSafeInteger(data.totalCount) || data.totalCount < rows.length) {
@@ -313,6 +336,9 @@ export function valueConstraintSource(request, base, { open } = {}) {
           version: row['pav:version'] ?? null,
           status: row['bibo:status'] ?? null,
           datatype: row.datatype ?? null,
+          ...(Array.isArray(row.ruleKinds)
+            ? { ruleKinds: supportedRuleKinds.filter(kind => row.ruleKinds.includes(kind)) }
+            : {}),
         }));
       return {
         results,
