@@ -27,7 +27,7 @@
   "license": "BSD-2-Clause",
   "devDependencies": {
     "@angular/build": "22.3.2",
-    "@angular/cdk": "22.3.5",
+    "@angular/cdk": "22.3.6",
     "@angular/cli": "22.3.2",
     "@angular/common": "22.3.4",
     "@angular/compiler": "22.3.4",
@@ -35,7 +35,7 @@
     "@angular/core": "22.3.4",
     "@angular/elements": "22.3.4",
     "@angular/forms": "22.3.4",
-    "@angular/material": "22.3.5",
+    "@angular/material": "22.3.6",
     "@angular/platform-browser": "22.3.4",
     "@ngx-translate/core": "18.2.0",
     "@org.metadatacenter/cedar-design-tokens": "0.1.0-dev.20261231.736698f5",
