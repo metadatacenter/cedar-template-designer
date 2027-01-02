@@ -137,7 +137,8 @@ export async function sharedEditors(root, names) {
   assets[terminology.file] = terminology.bytes;
   // Capture the URL synchronously, before custom element registration yields.
   // Angular links the libraries. esbuild flattens the remaining eager graph.
-  const bundled = await build({ entryPoints: [resolve(directory, 'browser/main.js')], bundle: true, format: 'iife', platform: 'browser', minify: true, write: false, legalComments: 'inline',
+  // The page declares UTF-8, so accented text needs no escapes, which take about 11 KB.
+  const bundled = await build({ entryPoints: [resolve(directory, 'browser/main.js')], bundle: true, format: 'iife', platform: 'browser', minify: true, charset: 'utf8', write: false, legalComments: 'inline',
     banner: { js: '(() => { const cedarEditorsUrl = document.currentScript.src;' }, footer: { js: '})();' },
     plugins: [{ name: 'editor-assets', setup(build) {
       build.onLoad({ filter: /\.js$/ }, args => args.path === path

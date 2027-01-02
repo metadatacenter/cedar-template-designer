@@ -63,6 +63,9 @@ export async function pageSize(root) {
   // 2026-12-29: YAML key cleanup in cedar-model-typescript-library and CEE/CEVCD accessibility fixes
   // measure 4,263,294 raw / 965,135 gzip initial; raise raw ceilings to 4,290,000 / 4,560,000 while
   // keeping both gzip limits fixed.
+  // 2027-01-01: the model library refuses a prefixed name as the IRI of a property, a term or a class, and
+  // both editors hold such a name back so the document still opens. The page would measure 4,293,221 raw
+  // bytes initially. Writing accented text as UTF-8 in place of escapes saves 11,132. No limit changes.
   const limits = shared ? { initial: [4290000, 1050000], total: [4560000, 1150000] }
     : { initial: [5200000, 1300000], total: [5350000, 1400000] };
   for (const phase of ['initial', 'total']) {
