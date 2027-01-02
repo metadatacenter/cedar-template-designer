@@ -83,7 +83,7 @@ export async function splitTerminology(source) {
   const body = source.slice(module.statements[imports.length].getStart(module));
   const args = bindings.join(',');
   const result = await transform(`((${args}) => { "use strict"; ${body}
-    })(...document.currentScript.cedarDependencies);`, { minify: true, legalComments: 'inline' });
+    })(...document.currentScript.cedarDependencies);`, { minify: true, charset: 'utf8', legalComments: 'inline' });
   const bytes = Buffer.from(result.code);
   const file = `cedar-terminology-${sha256(bytes).slice(0, 12)}.js`;
   const loader = `${imports.join('\n')}

@@ -23,7 +23,7 @@ export async function stageHost(root) {
   const result = await build({
     entryPoints: [resolve(app, 'scripts/host.mjs'), resolve(app, 'styles/host.css')],
     outdir: output, entryNames: '[name]', outExtension: {'.js': '.mjs'},
-    bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true,
+    bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, charset: 'utf8',
     write: false, metafile: true, legalComments: 'inline',
     plugins: [{name: 'existing-host-fonts', setup(builder) {
       builder.onResolve({filter: /\.woff2$/}, args => {
