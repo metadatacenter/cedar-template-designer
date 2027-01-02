@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BackendError, RevisionMismatchError, canCreateDraft, isRequestedRevision, parentFolderId, useDeploymentApi, valueConstraintDesignerConfig,
   valueConstraintSource } from '../app/scripts/host-core.mjs';
-import { t } from '../app/scripts/i18n.mjs';
+import { setLanguage, t } from '../app/scripts/i18n.mjs';
 
 const base = 'https://resource.example';
 useDeploymentApi(base);
@@ -163,7 +163,24 @@ test('a load without a version reads the current document unverified, as before'
   assert.equal(urls[0], `${base}/value-constraints/${V2_UUID}`);
 });
 
-test('an exact load passes the server refusal through unchanged', async () => {
+test('a denied search or definition read names the operation and keeps the refusal details', async context => {
+  context.after(() => setLanguage('en'));
+  const data = { message: 'Denied' };
+  const source = valueConstraintSource(backend(() => new BackendError(403, data)).request, base);
+  for (const [language, searchMessage, readMessage] of [
+    ['en', 'You do not have permission to search published value constraints.', 'You do not have permission to open this value constraint.'],
+    ['hu', 'Nincs jogosultsága a közzétett értékmegkötések kereséséhez.', 'Nincs jogosultsága az értékmegkötés megnyitásához.'],
+  ]) {
+    setLanguage(language);
+    const denied = message => error => error instanceof BackendError && error.status === 403 &&
+      error.data === data && error.message === message;
+    await assert.rejects(source.search('blood', { signal }), denied(searchMessage));
+    await assert.rejects(source.load(v1, { version: '1.0.0', signal }), denied(readMessage));
+    assert.equal(new BackendError(403, data).message, t('Error.Forbidden'));
+  }
+});
+
+test('an exact load passes the server refusal status through unchanged', async () => {
   for (const status of [403, 404]) {
     await assert.rejects(valueConstraintSource(backend(() => new BackendError(status)).request, base).load(v1, { version: '9.8.7', signal }),
       error => error instanceof BackendError && error.status === status);

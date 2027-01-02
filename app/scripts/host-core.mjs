@@ -286,6 +286,15 @@ function historyRows(data) {
 
 export function valueConstraintSource(request, base, { open } = {}) {
   const supportedRuleKinds = ['enumerated', 'branch', 'ontology', 'reference', 'intersection'];
+  // Keep the status and response for callers that distinguish private constraints from missing ones.
+  async function read(url, signal, forbiddenKey) {
+    try {
+      return await request(url, { signal });
+    } catch (error) {
+      if (error instanceof BackendError && error.status === 403) error.message = t(forbiddenKey);
+      throw error;
+    }
+  }
   return {
     ruleKinds: supportedRuleKinds,
     async categoryTree({ signal } = {}) {
@@ -321,7 +330,7 @@ export function valueConstraintSource(request, base, { open } = {}) {
         if (category.ids.length > 1) params.set('category_match', category.match);
       }
       if (ruleKinds?.length) params.set('rule_kind', ruleKinds.join(','));
-      const { data } = await request(`${base}/search?${params}`, { signal });
+      const { data } = await read(`${base}/search?${params}`, signal, 'Error.ForbiddenConstraintSearch');
       const rows = data?.resources;
       if (!Array.isArray(rows) || !Number.isSafeInteger(data.totalCount) || data.totalCount < rows.length) {
         throw new Error(t('Error.InvalidValueConstraints'));
@@ -348,7 +357,8 @@ export function valueConstraintSource(request, base, { open } = {}) {
     /** An exact read rejects with RevisionMismatchError unless the answer is the requested published revision. */
     async load(id, { version, signal } = {}) {
       const query = version ? `?exact_version=${encodeURIComponent(version)}` : '';
-      const { data } = await request(`${base}/value-constraints/${encodeURIComponent(resourcePathId(id))}${query}`, { signal });
+      const { data } = await read(`${base}/value-constraints/${encodeURIComponent(resourcePathId(id))}${query}`,
+        signal, 'Error.ForbiddenConstraintOpen');
       if (version && !isRequestedRevision(data, id, version)) throw new RevisionMismatchError();
       return data;
     },

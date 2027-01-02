@@ -133,6 +133,8 @@
     "Unreadable": "CEDAR cannot read this artifact, so it cannot be opened. {{detail}}",
     "SessionEnded": "Your session has expired. Sign in again.",
     "ForbiddenOpen": "You do not have permission to open this artifact.",
+    "ForbiddenConstraintSearch": "You do not have permission to search published value constraints.",
+    "ForbiddenConstraintOpen": "You do not have permission to open this value constraint.",
     "ForbiddenCreate": "You do not have permission to create an artifact here.",
     "ReloadToRetry": "Reload to try again.",
     "UnreadableAnswer": "The server sent an answer the Designer cannot read. Reload to try again.",
