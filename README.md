@@ -1,5 +1,7 @@
 # CEDAR Template Designer host
 
+[![CI](https://github.com/metadatacenter/cedar-template-designer/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/metadatacenter/cedar-template-designer/actions/workflows/ci.yml)
+
 Workspace opens this authenticated frontend on the Designer hostname. It embeds
 `<cedar-embeddable-designer>` (CED) for template and element authoring, CEE/CEF for
 preview and field values, and CEVCD for value-constraint authoring and controlled-term constraints. The combined
@@ -15,7 +17,8 @@ draws it in the warning colour, `status-warning-text`.
 
 ## Local development
 
-Use the CEDAR frontend reactor for development:
+Use the CEDAR frontend reactor for development (see the
+[CEDAR frontend runbook](https://github.com/metadatacenter/cedar-development/blob/develop/ops/FRONTEND-RUNBOOK.md)):
 
 ```sh
 cedarcli build frontends
@@ -57,7 +60,7 @@ three component pins as well as the host's model pin. Updating only the host mod
 older CEE package with a different model content digest. For local development, rebuild through
 the reactor. For registry installs, select coordinated component packages; a public CEE release
 is propagated with the inventory helper in the
-[npm release runbook](../cedar-development/ops/NPMJS-RELEASE-RUNBOOK.md#propagate-a-stable-cee-release).
+[npm release runbook](https://github.com/metadatacenter/cedar-development/blob/develop/ops/NPMJS-RELEASE-RUNBOOK.md#propagate-a-stable-cee-release).
 Do not remove the digest check: equal version labels alone do not establish equal model code.
 
 `npm run check:size` measures the manifest's actual deliveries once, the host scripts and imported
